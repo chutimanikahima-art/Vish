@@ -1,7 +1,6 @@
 package com.vish.keyboard
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +8,12 @@ import android.animation.ObjectAnimator
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.content.Context
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.app.AlertDialog
+import android.widget.EditText
+import android.util.Base64
+import org.json.JSONObject
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -45,26 +50,23 @@ class MainActivity : Activity() {
     )
 
     private fun palette(): Palette {
-        return if (prefs.getString("theme", "dark") == "light") {
+        val base = if (prefs.getString("theme", "dark") == "light") {
             Palette(
-                Color.rgb(243, 246, 251),
-                Color.WHITE,
-                Color.rgb(231, 237, 246),
-                Color.rgb(22, 32, 50),
-                Color.rgb(94, 108, 130),
-                Color.rgb(38, 108, 220),
-                Color.rgb(213, 222, 235)
+                Color.rgb(243, 246, 251), Color.WHITE, Color.rgb(231, 237, 246),
+                Color.rgb(22, 32, 50), Color.rgb(94, 108, 130),
+                Color.rgb(38, 108, 220), Color.rgb(213, 222, 235)
             )
         } else {
             Palette(
-                Color.rgb(9, 13, 24),
-                Color.rgb(17, 27, 42),
-                Color.rgb(24, 38, 57),
-                Color.rgb(245, 248, 255),
-                Color.rgb(158, 171, 192),
-                Color.rgb(50, 125, 230),
-                Color.rgb(42, 58, 79)
+                Color.rgb(9, 13, 24), Color.rgb(17, 27, 42), Color.rgb(24, 38, 57),
+                Color.rgb(245, 248, 255), Color.rgb(158, 171, 192),
+                Color.rgb(50, 125, 230), Color.rgb(42, 58, 79)
             )
+        }
+        return when (prefs.getString("user_profile", "")) {
+            "girl" -> base.copy(accent = Color.rgb(219, 76, 157))
+            "boy" -> base.copy(accent = Color.rgb(49, 119, 219))
+            else -> base
         }
     }
 
@@ -72,7 +74,6 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         currentPage = savedInstanceState?.getString("page") ?: "home"
         showSplash()
-        if (!prefs.contains("gender")) showGenderDialog()
     }
 
     private fun showSplash() {
@@ -126,8 +127,28 @@ class MainActivity : Activity() {
         name.animate().alpha(1f).setStartDelay(180).setDuration(650).start()
         Handler(Looper.getMainLooper()).postDelayed({
             splashShowing = false
-            render()
+            showProfileChoiceIfNeeded()
         }, 1250)
+    }
+
+    private fun showProfileChoiceIfNeeded() {
+        if (prefs.getString("user_profile", null) != null) {
+            render()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Welcome to HIMA Board ♡")
+            .setMessage("Who will use this keyboard? Choose a color style. You can change it later in Settings.")
+            .setCancelable(false)
+            .setPositiveButton("Girl ♡") { _, _ ->
+                prefs.edit().putString("user_profile", "girl").remove("customKeyColor").remove("color").apply()
+                render()
+            }
+            .setNegativeButton("Boy 💙") { _, _ ->
+                prefs.edit().putString("user_profile", "boy").remove("customKeyColor").remove("color").apply()
+                render()
+            }
+            .show()
     }
 
     private fun applyImmersiveMode() {
@@ -148,7 +169,18 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!splashShowing) render()
+        if (!splashShowing) {
+            if (prefs.getBoolean("open_settings_after_enable", false) && isVishEnabled()) {
+                prefs.edit().remove("open_settings_after_enable").apply()
+                currentPage = "settings"
+            }
+            render()
+        }
+    }
+
+    private fun openKeyboardEnableSettings() {
+        prefs.edit().putBoolean("open_settings_after_enable", true).apply()
+        startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
     }
 
     private fun dp(value: Int): Int =
@@ -163,7 +195,7 @@ class MainActivity : Activity() {
     private fun render() {
         val p = palette()
         applySystemBars(p)
-        val setupComplete = isVishEnabled() && isVishSelected()
+        val setupComplete = isVishEnabled()
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -243,7 +275,7 @@ class MainActivity : Activity() {
         parent.addView(section("Keyboard activation", p))
         parent.addView(infoRow(p, "1. Enable Hima Board", if (enabled) "Completed" else "Allow Hima Board in Android keyboard settings", if (enabled) "✓" else "1"))
         parent.addView(actionButton(if (enabled) "Enabled ✓" else "1   Enable Hima Board", p) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            openKeyboardEnableSettings()
         })
         parent.addView(space(6))
         parent.addView(infoRow(p, "2. Select Hima Board", if (selected) "Completed" else "Choose Hima Board from the keyboard picker", if (selected) "✓" else "2"))
@@ -253,7 +285,7 @@ class MainActivity : Activity() {
         })
         parent.addView(space(14))
         parent.addView(text(
-            "Complete both steps to unlock the app settings and keyboard customization.",
+            "Enable Hima Board to unlock Settings automatically. You can select it separately when you are ready to type.",
             13f, p.muted
         ))
         parent.addView(space(20))
@@ -296,6 +328,12 @@ class MainActivity : Activity() {
             addView(keyboardPreview(p))
         }
         parent.addView(hero)
+        val styleNow = (prefs.getString("keyboardStyle", "normal") ?: "normal").replaceFirstChar { it.uppercase() }
+        parent.addView(card(p, p.raised).apply {
+            addView(text("Current keyboard style", 13f, p.muted))
+            addView(text("$styleNow  •  Customize in Settings", 17f, p.text, true))
+            setOnClickListener { currentPage = "settings"; render() }
+        })
 
         parent.addView(section("Keyboard setup", p))
         val enabled = isVishEnabled()
@@ -310,7 +348,7 @@ class MainActivity : Activity() {
             if (enabled) "Manage enabled keyboards" else "Enable Hima Board",
             p
         ) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            openKeyboardEnableSettings()
         })
 
         parent.addView(space(7))
@@ -352,6 +390,36 @@ class MainActivity : Activity() {
             14f, p.muted
         ).apply { setPadding(0, dp(5), 0, dp(18)) })
 
+        parent.addView(section("Keyboard style", p))
+        parent.addView(text("Switch the keyboard between Cute, Normal and Developer layouts.", 13f, p.muted))
+        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val activeStyle = prefs.getString("keyboardStyle", "normal") ?: "normal"
+        listOf("cute" to "Cute ♡", "normal" to "Normal", "developer" to "Developer") .forEach { (id, label) ->
+            styleRow.addView(themeChoice(label, activeStyle == id, p) {
+                prefs.edit().putString("keyboardStyle", id).remove("color").apply()
+                toast("$label keyboard style applied")
+                currentPage = "settings"
+                render()
+            }, LinearLayout.LayoutParams(0, dp(72), 1f).apply {
+                if (id != "cute") leftMargin = dp(4)
+                if (id != "developer") rightMargin = dp(4)
+            })
+        }
+        parent.addView(styleRow)
+        parent.addView(text("Developer style adds a code row, navigation keys and quick symbols. Cute uses softer colors and rounded keys.", 12f, p.muted))
+        parent.addView(section("Personal color style", p))
+        val profile = prefs.getString("user_profile", "girl") ?: "girl"
+        val profileRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        profileRow.addView(themeChoice("Girl ♡  Pink", profile == "girl", p) {
+            prefs.edit().putString("user_profile", "girl").remove("customKeyColor").remove("color").apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(66), 1f).apply { rightMargin = dp(5) })
+        profileRow.addView(themeChoice("Boy 💙  Blue", profile == "boy", p) {
+            prefs.edit().putString("user_profile", "boy").remove("customKeyColor").remove("color").apply()
+            render()
+        }, LinearLayout.LayoutParams(0, dp(66), 1f).apply { leftMargin = dp(5) })
+        parent.addView(profileRow)
+
         parent.addView(section("Appearance", p))
         parent.addView(text("Choose a theme", 15f, p.text, true))
         val themes = LinearLayout(this).apply {
@@ -386,7 +454,7 @@ class MainActivity : Activity() {
 
         parent.addView(section("Keyboard setup", p))
         parent.addView(actionButton("Enable Hima Board", p) {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            openKeyboardEnableSettings()
         })
         parent.addView(actionButton("Select Hima Board", p) {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
@@ -394,28 +462,69 @@ class MainActivity : Activity() {
         })
 
         parent.addView(section("Keyboard size", p))
-        val currentHeight = prefs.getInt("height", 410).coerceIn(340, 460)
+        val currentHeight = prefs.getInt("height", 420).coerceIn(320, 520)
         parent.addView(sliderSetting(
             "Keyboard height",
             currentHeight,
-            340,
-            460,
+            320,
+            520,
             "dp",
             p,
             "height"
         ))
-        val currentKeySize = prefs.getInt("keySize", 56).coerceIn(48, 64)
+        val currentKeySize = prefs.getInt("keySize", 58).coerceIn(48, 68)
         parent.addView(sliderSetting(
             "Letter key size",
             currentKeySize,
             48,
-            64,
+            68,
             "dp",
             p,
             "keySize"
         ))
 
         parent.addView(section("Key appearance", p))
+        parent.addView(text("Choose the color used by the main letter keys.", 13f, p.muted))
+        val keyColorChoices = listOf(
+            "#FFF0F6", "#DCE8F7", "#DDF3E8", "#EDE3F5",
+            "#FFE8CC", "#D7F0F2", "#26364F", "#202431", "#F7D7E8", "#BFD4FF"
+        )
+        val keyColorGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        keyColorChoices.chunked(5).forEach { group ->
+            val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            group.forEach { hex ->
+                val colorValue = Color.parseColor(hex)
+                val swatch = TextView(this).apply {
+                    text = if (prefs.getInt("customKeyColor", Int.MIN_VALUE) == colorValue) "✓" else "●"
+                    textSize = 20f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.DKGRAY)
+                    background = rounded(colorValue, p.border)
+                    setOnClickListener {
+                        prefs.edit().putInt("customKeyColor", colorValue).apply()
+                        toast("Key color updated")
+                        currentPage = "settings"
+                        render()
+                    }
+                }
+                colorRow.addView(swatch, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    setMargins(dp(3), dp(4), dp(3), dp(4))
+                })
+            }
+            repeat(5 - group.size) { colorRow.addView(View(this), LinearLayout.LayoutParams(0, dp(46), 1f)) }
+            keyColorGrid.addView(colorRow)
+        }
+        parent.addView(keyColorGrid)
+        parent.addView(actionButton("🎨 Full RGB key color selector", p) {
+            showRgbColorPicker("Choose key color", prefs.getInt("customKeyColor", Color.rgb(255, 247, 252)), "customKeyColor")
+        })
+        parent.addView(actionButton("Reset key color", p) {
+            prefs.edit().remove("customKeyColor").apply()
+            toast("Default key colors restored")
+            currentPage = "settings"
+            render()
+        })
+
         parent.addView(sliderSetting(
             "Key opacity",
             prefs.getInt("keyOpacity", 94).coerceIn(35, 100),
@@ -485,10 +594,46 @@ class MainActivity : Activity() {
             })
         }
         parent.addView(swatches)
+        parent.addView(actionButton("🌈 Full RGB background color selector", p) {
+            showRgbColorPicker("Choose keyboard background", prefs.getInt("color", if (prefs.getString("theme", "dark") == "light") Color.rgb(231, 237, 246) else Color.rgb(12, 20, 27)), "color", "image")
+        })
         parent.addView(actionButton("Choose background image", p) { chooseImage() })
+        parent.addView(actionButton("🌈 Choose multiple photos for Live Wallpaper", p) { chooseImageSlideshow() })
+        parent.addView(text(
+            "Selected photos rotate automatically every 10 seconds while the keyboard is open.",
+            12f, p.muted
+        ))
+        parent.addView(actionButton("Remove live wallpaper photos", p) {
+            prefs.edit().remove("wallpaper_slides").remove("image").apply()
+            toast("Live wallpaper photos removed")
+        })
         parent.addView(actionButton("Remove background image", p) {
-            prefs.edit().remove("image").remove("color").apply()
+            prefs.edit().remove("image").remove("wallpaper_slides").remove("color").apply()
             toast("Keyboard background reset")
+        })
+
+        parent.addView(section("Keyboard test", p))
+        parent.addView(text("Tap the box below, then type using HIMA Board to test your keyboard.", 13f, p.muted))
+        val typingTest = EditText(this).apply {
+            hint = "Start typing here…"
+            textSize = 16f
+            setTextColor(p.text)
+            setHintTextColor(p.muted)
+            minLines = 3
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(p.raised, p.border)
+        }
+        parent.addView(typingTest, LinearLayout.LayoutParams(-1, dp(116)).apply {
+            topMargin = dp(8)
+        })
+        parent.addView(actionButton("Clear typing test", p) {
+            typingTest.setText("")
+            typingTest.requestFocus()
         })
 
         parent.addView(section("Typing feedback", p))
@@ -511,14 +656,70 @@ class MainActivity : Activity() {
             "touchEffect"
         ))
 
+        parent.addView(section("Pro typing tools", p))
+        parent.addView(toggleRow("Emoji suggestion row", prefs.getBoolean("emojiRow", true), p, "emojiRow"))
+        parent.addView(toggleRow("Number row", prefs.getBoolean("numberRow", true), p, "numberRow"))
+        parent.addView(toggleRow("Developer navigation row", prefs.getBoolean("devNavRow", true), p, "devNavRow"))
+        parent.addView(actionButton("Clipboard & pinned text help", p) {
+            AlertDialog.Builder(this)
+                .setTitle("Hima Clipboard")
+                .setMessage("Open the keyboard and tap the clipboard icon. You can paste the latest copied text and pin important text for later. Pinned clips stay on this device.")
+                .setPositiveButton("OK", null).show()
+        })
+        parent.addView(section("Backup & restore", p))
+        parent.addView(text("Save your Hima Board preferences as a code, or restore them later.", 13f, p.muted))
+        parent.addView(actionButton("Copy settings backup", p) { copySettingsBackup() })
+        parent.addView(actionButton("Restore from clipboard", p) { restoreSettingsBackup() })
+
         parent.addView(space(16))
-        parent.addView(text("Hima Board  •  Version 2.5", 13f, p.muted).apply {
+        parent.addView(text("Hima Board  •  Version 3.4", 13f, p.muted).apply {
             gravity = Gravity.CENTER
         })
         parent.addView(text("Developed by Vishath Kaushika", 12f, p.muted).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, dp(8))
         })
+    }
+
+    private fun copySettingsBackup() {
+        try {
+            val json = JSONObject()
+            prefs.all.forEach { (key, value) ->
+                when (value) {
+                    is String, is Boolean, is Int, is Long, is Float, is Double -> json.put(key, value)
+                    else -> Unit
+                }
+            }
+            val encoded = "HIMA3:" + Base64.encodeToString(json.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Hima Board backup", encoded))
+            toast("Backup copied to clipboard")
+        } catch (_: Exception) { toast("Could not create backup") }
+    }
+
+    private fun restoreSettingsBackup() {
+        try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val raw = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            if (!raw.startsWith("HIMA3:")) { toast("No Hima Board backup found in clipboard"); return }
+            val json = JSONObject(String(Base64.decode(raw.removePrefix("HIMA3:"), Base64.DEFAULT), Charsets.UTF_8))
+            val edit = prefs.edit()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                when (val value = json.get(key)) {
+                    is Boolean -> edit.putBoolean(key, value)
+                    is Int -> edit.putInt(key, value)
+                    is Long -> edit.putLong(key, value)
+                    is Double -> edit.putFloat(key, value.toFloat())
+                    is String -> edit.putString(key, value)
+                }
+            }
+            edit.apply()
+            toast("Hima Board settings restored")
+            currentPage = "settings"
+            render()
+        } catch (_: Exception) { toast("Backup code is invalid") }
     }
 
     private fun buildBottomNav(p: Palette): View {
@@ -617,20 +818,37 @@ class MainActivity : Activity() {
     }
 
     private fun keyboardPreview(p: Palette): View {
+        val style = prefs.getString("keyboardStyle", "normal") ?: "normal"
+        val previewSurface = when (style) {
+            "cute" -> Color.rgb(255, 237, 247)
+            "developer" -> Color.rgb(12, 15, 22)
+            else -> p.raised
+        }
+        val previewKey = when (style) {
+            "cute" -> Color.rgb(255, 250, 253)
+            "developer" -> Color.rgb(31, 39, 52)
+            else -> p.surface
+        }
+        val previewText = if (style == "cute") Color.rgb(87, 48, 78) else p.text
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(p.raised, p.border)
+            background = rounded(previewSurface, p.border)
             setPadding(dp(7), dp(7), dp(7), dp(7))
         }
-        box.addView(text("HIMA     ❤️   🙂   🔥   🥰   👍", 13f, p.text, true).apply {
-            gravity = Gravity.CENTER
-        })
+        val header = when (style) {
+            "cute" -> "HIMA  ♡     🌸  🩷  ✨  🎀"
+            "developer" -> "HIMA / DEV     ▤   ✦   SCI"
+            else -> "HIMA     ❤️   🙂   🔥   🥰   👍"
+        }
+        box.addView(text(header, 13f, previewText, true).apply { gravity = Gravity.CENTER })
         box.addView(space(5))
-        listOf("q  w  e  r  t  y  u  i  o  p", "a  s  d  f  g  h  j  k  l", "⇧   z  x  c  v  b  n  m   ⌫").forEach {
-            box.addView(text(it, 14f, p.text, true).apply {
+        val rows = if (style == "developer") listOf("Tab  Esc  Ctrl  Alt  Home  End", "(  )  [  ]  {  }  <  >  =  ;", "q  w  e  r  t  y  u  i  o  p")
+            else listOf("q  w  e  r  t  y  u  i  o  p", "a  s  d  f  g  h  j  k  l", "⇧   z  x  c  v  b  n  m   ⌫")
+        rows.forEach {
+            box.addView(text(it, if (style == "developer") 12f else 14f, previewText, true).apply {
                 gravity = Gravity.CENTER
-                setPadding(0, dp(5), 0, dp(5))
-                background = rounded(p.surface, p.border)
+                setPadding(0, dp(6), 0, dp(6))
+                background = rounded(previewKey, p.border)
             })
             box.addView(space(3))
         }
@@ -707,6 +925,65 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
 
+    private fun showRgbColorPicker(title: String, initialColor: Int, preferenceKey: String, removePreference: String? = null) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(12), dp(22), dp(4))
+        }
+        var red = Color.red(initialColor)
+        var green = Color.green(initialColor)
+        var blue = Color.blue(initialColor)
+        val preview = TextView(this).apply {
+            text = "RGB  $red, $green, $blue   •   #%02X%02X%02X".format(red, green, blue)
+            gravity = Gravity.CENTER
+            textSize = 14f
+            setTextColor(if ((red * 299 + green * 587 + blue * 114) / 1000 < 135) Color.WHITE else Color.BLACK)
+            background = rounded(initialColor, Color.GRAY)
+            setPadding(dp(12), dp(18), dp(12), dp(18))
+        }
+        panel.addView(preview, LinearLayout.LayoutParams(-1, dp(66)).apply { bottomMargin = dp(10) })
+
+        fun updatePreview() {
+            val selected = Color.rgb(red, green, blue)
+            preview.text = "RGB  $red, $green, $blue   •   #%02X%02X%02X".format(red, green, blue)
+            preview.setTextColor(if ((red * 299 + green * 587 + blue * 114) / 1000 < 135) Color.WHITE else Color.BLACK)
+            preview.background = rounded(selected, Color.GRAY)
+        }
+        fun addChannel(label: String, value: Int, onValue: (Int) -> Unit) {
+            panel.addView(text(label, 13f, Color.DKGRAY, true))
+            val seek = SeekBar(this).apply {
+                max = 255
+                progress = value
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        onValue(progress)
+                        updatePreview()
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                })
+            }
+            panel.addView(seek, LinearLayout.LayoutParams(-1, dp(42)))
+        }
+        addChannel("Red", red) { red = it }
+        addChannel("Green", green) { green = it }
+        addChannel("Blue", blue) { blue = it }
+
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(panel)
+            .setPositiveButton("Apply color") { _, _ ->
+                val editor = prefs.edit().putInt(preferenceKey, Color.rgb(red, green, blue))
+                if (removePreference != null) editor.remove(removePreference)
+                editor.apply()
+                toast("Color saved")
+                currentPage = "settings"
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun rounded(fill: Int, stroke: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(fill)
@@ -740,21 +1017,20 @@ class MainActivity : Activity() {
         startActivityForResult(intent, 502)
     }
 
-    private fun showGenderDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("Keyboard theme එක තෝරන්න")
-            .setMessage("Girl = pink, Boy = blue. Settings වලින් පසුව වෙනස් කරන්න පුළුවන්.")
-            .setCancelable(false)
-            .setPositiveButton("Girl 🌸") { _, _ -> prefs.edit().putString("gender", "girl").apply() }
-            .setNegativeButton("Boy 💙") { _, _ -> prefs.edit().putString("gender", "boy").apply() }
-            .show()
+    private fun chooseImageSlideshow() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 503)
     }
 
     private fun chooseImage() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/*"
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         startActivityForResult(intent, 501)
@@ -773,23 +1049,30 @@ class MainActivity : Activity() {
                 render()
             }
         }
-        if (requestCode == 501 && resultCode == RESULT_OK && data != null) {
-            val uris = mutableListOf<Uri>()
-            data.clipData?.let { clip ->
-                for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+        if (requestCode == 503 && resultCode == RESULT_OK) {
+            val selected = linkedSetOf<Uri>()
+            data?.data?.let { selected.add(it) }
+            data?.clipData?.let { clips ->
+                for (i in 0 until clips.itemCount) selected.add(clips.getItemAt(i).uri)
             }
-            if (uris.isEmpty()) data.data?.let { uris.add(it) }
-            if (uris.isNotEmpty()) {
-                uris.forEach { uri ->
-                    try {
-                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    } catch (_: Exception) {}
+            if (selected.isNotEmpty()) {
+                selected.forEach { uri ->
+                    try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    catch (_: Exception) { }
                 }
-                prefs.edit()
-                    .putString("imageList", uris.joinToString("|") { it.toString() })
-                    .putString("image", uris.first().toString())
-                    .apply()
-                toast("${uris.size} photo(s) saved")
+                val encoded = selected.joinToString("|") { Uri.encode(it.toString()) }
+                prefs.edit().putString("wallpaper_slides", encoded)
+                    .putString("image", selected.first().toString()).apply()
+                toast("${selected.size} live wallpaper photos saved")
+            } else toast("No photos selected")
+        }
+        if (requestCode == 501 && resultCode == RESULT_OK) {
+            data?.data?.let { uri: Uri ->
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {}
+                prefs.edit().putString("image", uri.toString()).remove("wallpaper_slides").apply()
+                toast("Keyboard image saved")
             }
         }
     }

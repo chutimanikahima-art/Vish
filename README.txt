@@ -1,24 +1,26 @@
-HIMA Board v2.5
+# HIMA Board v3.8
 
-This is the complete Android Studio / GitHub Actions project.
+## v3.8 updates
+- First launch asks whether the keyboard user prefers the Girl/Pink or Boy/Blue color profile; the choice can be changed later in Settings.
+- Live keyboard wallpaper slideshow: select multiple gallery photos and the keyboard background rotates every 10 seconds while the keyboard is open.
+- Slightly larger default letter keys and expanded keyboard height/key-size controls.
+- HIMA logo tap now displays a more polished animated message: “I love you / chuti manika / himasha❤️vishath”.
+- Improved emoji insertion so emojis commit cleanly after pending Singlish text; fixed the favorite-emoji refresh order.
+- Improved clipboard text reading and paste handling, including pending Singlish text.
+- Keeps the live clock and RGB keyboard border/color picker features.
 
-Features in this update:
-- Hima Board app branding and app icon.
-- Animated full-screen splash.
-- Full-screen setup gate: enable and select Hima Board before opening settings.
-- Live animated activation status.
-- Custom app background image and keyboard photo background.
-- Clipboard popup in the keyboard with persistent pinned clips.
-- Existing keyboard themes, sizing, Singlish and Sinhala/English modes.
+## Build with GitHub Actions
+Push this project to your existing GitHub repository and open **Actions** to download the APK artifact after the workflow completes.
 
-Build:
-1. Upload/replace the project files in your GitHub repository.
-2. Open GitHub Actions and run the Android build workflow.
-3. Download the VISH/Hima Board debug APK artifact.
-4. Install the APK, then Enable and Select Hima Board in the first-run screen.
+## Update your existing Termux project
+1. Extract this ZIP and copy the project files over your existing `~/Vish` folder. Keep the `.git` folder.
+2. In Termux run:
+```sh
+cd ~/Vish
+git add .
+git commit -m "HIMA Board v3.8 live wallpaper and fixes"
+git push
+```
+3. Open GitHub → **Actions** and check the APK build.
 
-Important:
-- Keep your existing .git folder when replacing project files.
-- Do not delete the GitHub Actions workflow in your repository.
-- Clipboard pins are stored only when you explicitly tap Pin latest. Android does not let apps silently read the full clipboard history.
-- Build and test on a real Android device before daily use.
+The slideshow changes the keyboard background only; it does not replace Android's phone home-screen wallpaper.
