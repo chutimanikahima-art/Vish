@@ -1,18 +1,19 @@
 package com.vish.keyboard
 
 import android.inputmethodservice.InputMethodService
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Handler
+import android.os.Looper
+import android.view.animation.LinearInterpolator
+import android.widget.FrameLayout
+import kotlin.math.PI
+import kotlin.math.sin
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PathMeasure
-import android.graphics.RectF
-import android.graphics.Matrix
-import android.graphics.PixelFormat
-import android.graphics.drawable.Drawable
-import android.animation.ValueAnimator
-import android.view.animation.LinearInterpolator
 import android.graphics.Typeface
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -20,7 +21,6 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
 import android.content.ClipboardManager
-import android.widget.EditText
 import android.media.AudioManager
 import android.net.Uri
 import android.text.SpannableString
@@ -34,9 +34,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.ScrollView
 import android.widget.PopupWindow
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class VishKeyboardService : InputMethodService() {
 
@@ -44,38 +41,49 @@ class VishKeyboardService : InputMethodService() {
     private var keyboardMode = 0
     private var shifted = false
     private var calculatorMode = false
-    private var symbolMode = false
-    private var ctrlArmed = false
-    private var altArmed = false
-    private val calculatorExpression = StringBuilder()
-    private var calculatorAnswer = ""
     private var keyboardRoot: View? = null
-    private var clockTextView: TextView? = null
-    private val clockHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val clockFormat = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
-    private val clockTick = object : Runnable {
-        override fun run() {
-            clockTextView?.text = "◷ " + clockFormat.format(Date())
-            clockHandler.postDelayed(this, 1000L)
-        }
-    }
     private val singlishBuffer = StringBuilder()
-    private val repeatHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val repeatDeleteRunnable = object : Runnable {
-        override fun run() {
-            deleteOneCharacter()
-            repeatHandler.postDelayed(this, 65L)
-        }
-    }
 
     private val prefs by lazy { getSharedPreferences("vish_settings", Context.MODE_PRIVATE) }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var greetingView: TextView? = null
+    private var bgCache: Pair<String, android.graphics.Bitmap>? = null
+    private var animBgView: AnimatedBgView? = null
+    private var bgContainer: FrameLayout? = null
+    private var rotateIndex = 0
+    private val rotateRunnable = object : Runnable {
+        override fun run() {
+            val photos = photoList()
+            val target = bgContainer
+            if (photos.size > 1 && target != null) {
+                rotateIndex = (rotateIndex + 1) % photos.size
+                loadBackground(photos[rotateIndex], 1080)?.let { bmp ->
+                    target.background = BitmapDrawable(
+                        resources,
+                        centerCropToFit(bmp, resources.displayMetrics.widthPixels, keyboardHeightDp())
+                    )
+                }
+            }
+            mainHandler.postDelayed(this, rotateMs())
+        }
+    }
+
+    // Settings sliders fire many times while dragging; rebuild once after they settle.
+    private val rebuildRunnable = Runnable {
+        if (keyboardRoot != null && currentInputConnection != null) setInputView(buildKeyboard())
+    }
+    private val hideGreetingRunnable = Runnable {
+        greetingView?.animate()?.alpha(0f)?.setDuration(400)?.withEndAction {
+            greetingView?.visibility = View.GONE
+        }?.start()
+    }
+
     private val preferenceListener =
         android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key in setOf("theme", "height", "keySize", "color", "image", "customKeyColor", "sound", "vibration", "touchEffect", "keyOpacity", "keyRoundness", "fontStyle", "keyboardStyle", "emojiRow", "numberRow", "devNavRow", "favorite_emojis")) {
-                if (keyboardRoot != null && currentInputConnection != null) {
-                    setInputView(buildKeyboard())
-                }
+            if (key in setOf("theme", "height", "keySize", "color", "image", "sound", "vibration", "touchEffect", "keyOpacity", "keyRoundness", "fontStyle", "animBg", "gender", "imageList", "rotateSec")) {
+                mainHandler.removeCallbacks(rebuildRunnable)
+                mainHandler.postDelayed(rebuildRunnable, 150)
             }
         }
 
@@ -84,26 +92,18 @@ class VishKeyboardService : InputMethodService() {
         val accent: Int, val text: Int
     )
 
-    private fun keyboardPalette(): KeyboardPalette {
-        val base = when (prefs.getString("keyboardStyle", "normal")) {
-            "cute" -> KeyboardPalette(Color.rgb(250, 225, 240), Color.rgb(255, 247, 252),
-                Color.rgb(244, 202, 228), Color.rgb(190, 83, 164), Color.rgb(72, 43, 69))
-            "developer" -> KeyboardPalette(Color.rgb(12, 15, 22), Color.rgb(31, 39, 52),
-                Color.rgb(43, 53, 70), Color.rgb(70, 145, 255), Color.rgb(230, 238, 250))
-            else -> if (prefs.getString("theme", "dark") == "light") {
-                KeyboardPalette(Color.rgb(231,237,246), Color.WHITE,
-                    Color.rgb(210,219,231), Color.rgb(45,112,220), Color.rgb(28,40,58))
-            } else {
-                KeyboardPalette(Color.rgb(12,20,27), Color.rgb(37,48,63),
-                    Color.rgb(53,64,79), Color.rgb(49,125,230), Color.WHITE)
-            }
+    private fun keyboardPalette(): KeyboardPalette =
+        if (prefs.getString("theme", "dark") == "light") {
+            KeyboardPalette(Color.rgb(231,237,246), Color.WHITE,
+                Color.rgb(210,219,231), Color.rgb(45,112,220), Color.rgb(28,40,58))
+        } else {
+            KeyboardPalette(Color.rgb(12,20,27), Color.rgb(37,48,63),
+                Color.rgb(53,64,79), accentColor(), Color.WHITE)
         }
-        return if (prefs.contains("customKeyColor")) {
-            val custom = prefs.getInt("customKeyColor", base.key)
-            val brightness = (Color.red(custom) * 299 + Color.green(custom) * 587 + Color.blue(custom) * 114) / 1000
-            base.copy(key = custom, text = if (brightness < 135) Color.WHITE else Color.rgb(35, 39, 48))
-        } else base
-    }
+
+    // Girl = pink accent, Boy (default) = blue accent
+    private fun accentColor(): Int =
+        if (prefs.getString("gender", "boy") == "girl") Color.rgb(236, 93, 183) else Color.rgb(49, 125, 230)
 
     override fun onCreate() {
         super.onCreate()
@@ -111,8 +111,8 @@ class VishKeyboardService : InputMethodService() {
     }
 
     override fun onDestroy() {
-        clockHandler.removeCallbacks(clockTick)
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+        mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -121,134 +121,93 @@ class VishKeyboardService : InputMethodService() {
     private fun buildKeyboard(): View {
         val c = keyboardPalette()
         val height = prefs.getInt("height", 410).coerceIn(340, 460)
-        val styleForSize = prefs.getString("keyboardStyle", "normal")
-        val keyHeight = if (calculatorMode) 42 else if (styleForSize == "developer") 43 else prefs.getInt("keySize", 56).coerceIn(48, 64)
+        val keyHeight = prefs.getInt("keySize", 56).coerceIn(48, 64)
 
+        // container = background layer (photo / animated / solid), root = keys on top
+        val container = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(height))
+            minimumHeight = dp(height)
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.TOP
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(height))
-            setBackgroundColor(if (prefs.contains("color")) prefs.getInt("color", c.background) else c.background)
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
         }
         keyboardRoot = root
-        root.foreground = RgbRippleDrawable()
+        animBgView = null
+        bgContainer = container
 
-        prefs.getString("image", null)?.let { raw ->
-            try {
-                val imageUri = Uri.parse(raw)
-                val targetWidth = resources.displayMetrics.widthPixels.coerceAtLeast(1)
-                val targetHeight = dp(height).coerceAtLeast(1)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                contentResolver.openInputStream(imageUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                var sampleSize = 1
-                while (bounds.outWidth / sampleSize > targetWidth * 2 || bounds.outHeight / sampleSize > targetHeight * 2) {
-                    sampleSize *= 2
-                }
-                val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize.coerceAtLeast(1) }
-                contentResolver.openInputStream(imageUri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, decodeOptions)?.let { source ->
-                        val targetRatio = targetWidth.toFloat() / targetHeight.toFloat()
-                        val sourceRatio = source.width.toFloat() / source.height.toFloat()
-                        val cropWidth: Int
-                        val cropHeight: Int
-                        if (sourceRatio > targetRatio) {
-                            cropHeight = source.height
-                            cropWidth = (source.height * targetRatio).toInt().coerceIn(1, source.width)
-                        } else {
-                            cropWidth = source.width
-                            cropHeight = (source.width / targetRatio).toInt().coerceIn(1, source.height)
-                        }
-                        val left = ((source.width - cropWidth) / 2).coerceAtLeast(0)
-                        val top = ((source.height - cropHeight) / 2).coerceAtLeast(0)
-                        val centerCrop = android.graphics.Bitmap.createBitmap(source, left, top, cropWidth, cropHeight)
-                        root.background = BitmapDrawable(resources, centerCrop).apply {
-                            gravity = Gravity.FILL
-                            setFilterBitmap(true)
-                        }
-                        if (centerCrop !== source) source.recycle()
-                    }
-                }
-            } catch (_: Exception) { }
+        val baseColor = prefs.getInt("color", c.background)
+        val photos = photoList()
+        val photo = photos.getOrNull(rotateIndex % maxOf(1, photos.size))?.let { loadBackground(it, 1080) }
+        when {
+            photo != null -> container.background = BitmapDrawable(
+                resources,
+                centerCropToFit(photo, resources.displayMetrics.widthPixels, dp(height))
+            )
+            prefs.getBoolean("animBg", true) -> {
+                val view = AnimatedBgView(this, baseColor, mix(baseColor, c.accent, 0.35f))
+                animBgView = view
+                container.addView(view, FrameLayout.LayoutParams(-1, -1))
+            }
+            else -> container.setBackgroundColor(baseColor)
         }
+        container.addView(root)
+
+        greetingView = TextView(this).apply {
+            text = GREETING
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(16).toFloat()
+                setColor(c.accent)
+            }
+            isClickable = false
+            elevation = dp(4).toFloat()
+        }
+        container.addView(greetingView, FrameLayout.LayoutParams(
+            -2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(10) })
 
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         toolbar.addView(makeKey("▤", .8f, c.specialKey, 34, 18f, c) { showClipboardPopup() })
-        toolbar.addView(makeKey("✦", .72f, c.specialKey, 34, 17f, c) { showSnippetsPopup() })
-        val brand = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        brand.addView(android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.hima_logo)
-            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(25), dp(25)))
-        brand.addView(TextView(this).apply {
+        toolbar.addView(TextView(this).apply {
             text = when (keyboardMode) {
-                1 -> "Singlish → සිංහල"
+                1 -> "SINGLISH  →  සිංහල"
                 2 -> "සිංහල"
-                else -> when (prefs.getString("keyboardStyle", "normal")) {
-                    "cute" -> "HIMA ♡"
-                    "developer" -> "HIMA / DEV"
-                    else -> "HIMA Board"
-                }
+                else -> "H I M A"
             }
-            textSize = 12f
+            textSize = 13f
             setTextColor(c.text)
             typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), 0, 0, 0)
-        })
-        brand.isClickable = true
-        brand.isFocusable = true
-        brand.setOnClickListener { showLoveAnimation() }
-        toolbar.addView(brand, LinearLayout.LayoutParams(0, dp(34), 1f))
-        val clockView = TextView(this).apply {
-            text = "◷ " + clockFormat.format(Date())
-            textSize = 10.5f
-            setTextColor(c.text)
-            typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER
-            setPadding(dp(5), 0, dp(5), 0)
             isClickable = true
-            isFocusable = true
-            setOnClickListener { showClockPopup() }
-        }
-        clockTextView = clockView
-        toolbar.addView(clockView, LinearLayout.LayoutParams(dp(92), dp(34)))
-        clockHandler.removeCallbacks(clockTick)
-        clockHandler.post(clockTick)
+            setOnClickListener { showGreeting() }
+        }, LinearLayout.LayoutParams(0, dp(34), 1f))
         toolbar.addView(makeKey(if (calculatorMode) "ABC" else "SCI", .9f,
             if (calculatorMode) c.accent else c.specialKey, 34, 13f, c) {
             calculatorMode = !calculatorMode
-            symbolMode = false
             shifted = false
             setInputView(buildKeyboard())
         })
         root.addView(toolbar)
 
-        val style = prefs.getString("keyboardStyle", "normal") ?: "normal"
-        if (style != "developer" && prefs.getBoolean("emojiRow", true)) {
-            val emojis = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val savedEmojis = prefs.getString("favorite_emojis", "").orEmpty()
-                .split("|").filter { it.isNotBlank() }.take(7)
-            val defaultEmojis = if (style == "cute")
-                listOf("🩷", "🥰", "✨", "🎀", "😊", "💕", "🦋")
-            else listOf("❤️", "💕", "🙂", "😂", "🥺", "😘", "🔥")
-            val emojiSet = (savedEmojis + defaultEmojis).distinct().take(8) + "•••"
-            emojiSet.forEach { emoji ->
-                emojis.addView(makeKey(emoji, 1f, Color.TRANSPARENT, 34, 17f, c) {
-                    if (emoji == "•••") showEmojiPopup()
-                    else commitPendingSinglish(emoji)
-                })
-            }
-            root.addView(emojis)
+        val emojis = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("❤️", "💕", "🙂", "💔", "😣", "😘", "😒", "😁", "🥺", "•••").forEach { emoji ->
+            emojis.addView(makeKey(emoji, 1f, Color.TRANSPARENT, 34, 17f, c) {
+                if (emoji != "•••") commitPendingSinglish(emoji)
+            })
         }
+        root.addView(emojis)
 
-        if (!symbolMode && keyboardMode != 2 && prefs.getBoolean("numberRow", true) && style != "developer") {
+        if (keyboardMode != 2) {
             val numbers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             "1234567890".forEach { n ->
                 numbers.addView(makeKey(n.toString(), 1f, c.key, 32, 13f, c) {
@@ -258,65 +217,13 @@ class VishKeyboardService : InputMethodService() {
             root.addView(numbers)
         }
 
-        if (style == "developer" && prefs.getBoolean("devNavRow", true) && !calculatorMode) {
-            val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            listOf("Tab", "Esc", "Ctrl", "Alt", "Home", "End", "←", "↑", "↓", "→").forEach { key ->
-                nav.addView(makeKey(key, 1f, c.specialKey, 34, 11f, c) {
-                    when (key) {
-                        "Ctrl" -> { ctrlArmed = !ctrlArmed; altArmed = false }
-                        "Alt" -> { altArmed = !altArmed; ctrlArmed = false }
-                        "Esc" -> sendArrow(android.view.KeyEvent.KEYCODE_ESCAPE)
-                        "Home" -> sendArrow(android.view.KeyEvent.KEYCODE_MOVE_HOME)
-                        "End" -> sendArrow(android.view.KeyEvent.KEYCODE_MOVE_END)
-                        "←" -> sendArrow(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
-                        "↑" -> sendArrow(android.view.KeyEvent.KEYCODE_DPAD_UP)
-                        "↓" -> sendArrow(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-                        "→" -> sendArrow(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
-                        "Tab" -> currentInputConnection?.commitText("\t", 1)
-                    }
-                })
-            }
-            root.addView(nav)
-            val code = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            listOf("(", ")", "[", "]", "{", "}", "<", ">", "=", ";", "_", "\\").forEach { symbol ->
-                code.addView(makeKey(symbol, 1f, c.key, 32, 14f, c) { currentInputConnection?.commitText(symbol, 1) })
-            }
-            root.addView(code)
-        }
-
-        if (calculatorMode) {
-            val calcDisplay = TextView(this).apply {
-                text = if (calculatorAnswer.isNotBlank())
-                    "${calculatorExpression}\\n= $calculatorAnswer"
-                else if (calculatorExpression.isNotBlank()) calculatorExpression.toString()
-                else "Scientific calculator  •  Enter an expression"
-                textSize = 17f
-                setTextColor(c.text)
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(5), dp(12), dp(5))
-                maxLines = 2
-                background = GradientDrawable().apply {
-                    setColor(c.specialKey)
-                    cornerRadius = dp(13).toFloat()
-                }
-            }
-            root.addView(calcDisplay, LinearLayout.LayoutParams(-1, dp(48)).apply {
-                setMargins(dp(3), dp(3), dp(3), dp(5))
-            })
-        }
-
         val rows = if (calculatorMode) listOf(
-            listOf("sin", "cos", "tan", "π", "e", "("),
-            listOf("√", "x²", "^", "log", "ln", ")"),
-            listOf("7", "8", "9", "÷", "⌫"),
-            listOf("4", "5", "6", "×", "−"),
-            listOf("1", "2", "3", "%", "+"),
-            listOf("0", ".", "Ans", "AC", "=")
-        ) else if (symbolMode) listOf(
-            listOf("1","2","3","4","5","6","7","8","9","0"),
-            listOf("@","#","$","%","&","-","+","(",")","/"),
-            listOf("*","\"","' ",":",";","!","?","₹","₨","⌫"),
-            listOf("ABC","=","<",">","[","]","{","}","\\","~")
+            listOf("sin", "cos", "tan", "π", "(", ")"),
+            listOf("√", "x²", "^", "log", "ln", "÷"),
+            listOf("7", "8", "9", "×", "⌫"),
+            listOf("4", "5", "6", "+", "−"),
+            listOf("1", "2", "3", "%", "="),
+            listOf("0", ".", "Ans", "AC")
         ) else if (keyboardMode == 2) listOf(
             listOf("්","ා","ැ","ෑ","ි","ී","ු","ූ","ෙ","ේ"),
             listOf("අ","ආ","ඇ","ඉ","ඊ","උ","එ","ඔ","ක","ග"),
@@ -338,7 +245,7 @@ class VishKeyboardService : InputMethodService() {
             if (keyboardMode != 2 && index == 1) {
                 line.setPadding(dp(10), 0, dp(10), 0)
             }
-            if (!calculatorMode && !symbolMode && keyboardMode != 2 && index == 2) {
+            if (!calculatorMode && keyboardMode != 2 && index == 2) {
                 line.addView(makeKey("⇧", 1.25f, c.specialKey, keyHeight, 21f, c) {
                     shifted = !shifted
                     setInputView(buildKeyboard())
@@ -353,61 +260,16 @@ class VishKeyboardService : InputMethodService() {
                     keyHeight, if (character.length > 2) 13f else 19f, c) {
                     if (calculatorMode) {
                         when (character) {
-                            "⌫" -> {
-                                if (calculatorExpression.isNotEmpty()) calculatorExpression.deleteCharAt(calculatorExpression.length - 1)
-                                calculatorAnswer = ""
-                                setInputView(buildKeyboard())
-                            }
-                            "AC" -> {
-                                calculatorExpression.clear()
-                                calculatorAnswer = ""
-                                setInputView(buildKeyboard())
-                            }
-                            "Ans" -> {
-                                if (calculatorAnswer.isNotBlank()) currentInputConnection?.commitText(calculatorAnswer, 1)
-                            }
-                            "=" -> {
-                                try {
-                                    calculatorAnswer = ScientificMath.evaluate(calculatorExpression.toString())
-                                    setInputView(buildKeyboard())
-                                } catch (_: Exception) {
-                                    calculatorAnswer = "Error"
-                                    setInputView(buildKeyboard())
-                                }
-                            }
-                            "sin", "cos", "tan", "log", "ln" -> {
-                                calculatorExpression.append("$character(")
-                                calculatorAnswer = ""
-                                setInputView(buildKeyboard())
-                            }
-                            "√" -> { calculatorExpression.append("sqrt("); calculatorAnswer = ""; setInputView(buildKeyboard()) }
-                            "×" -> { calculatorExpression.append("*"); calculatorAnswer = ""; setInputView(buildKeyboard()) }
-                            "÷" -> { calculatorExpression.append("/"); calculatorAnswer = ""; setInputView(buildKeyboard()) }
-                            "−" -> { calculatorExpression.append("-"); calculatorAnswer = ""; setInputView(buildKeyboard()) }
-                            "x²" -> { calculatorExpression.append("^2"); calculatorAnswer = ""; setInputView(buildKeyboard()) }
-                            "π" -> { calculatorExpression.append("pi"); calculatorAnswer = ""; setInputView(buildKeyboard()) }
-                            else -> { calculatorExpression.append(character); calculatorAnswer = ""; setInputView(buildKeyboard()) }
+                            "⌫" -> currentInputConnection?.deleteSurroundingText(1, 0)
+                            "AC" -> currentInputConnection?.commitText("", 1)
+                            "Ans" -> currentInputConnection?.commitText("Ans", 1)
+                            "sin", "cos", "tan", "log", "ln" -> currentInputConnection?.commitText("$character(", 1)
+                            "√" -> currentInputConnection?.commitText("√(", 1)
+                            "×" -> currentInputConnection?.commitText("*", 1)
+                            "÷" -> currentInputConnection?.commitText("/", 1)
+                            "−" -> currentInputConnection?.commitText("-", 1)
+                            else -> currentInputConnection?.commitText(character, 1)
                         }
-                    } else if (symbolMode && character == "⌫") {
-                        currentInputConnection?.deleteSurroundingText(1, 0)
-                    } else if (symbolMode && character == "ABC") {
-                        symbolMode = false
-                        setInputView(buildKeyboard())
-                    } else if ((ctrlArmed || altArmed) && character.length == 1 && character[0].isLetter()) {
-                        val keyCode = letterKeyCode(character[0].lowercaseChar())
-                        if (keyCode != android.view.KeyEvent.KEYCODE_UNKNOWN) {
-                            val meta = (if (ctrlArmed) android.view.KeyEvent.META_CTRL_ON else 0) or
-                                (if (altArmed) android.view.KeyEvent.META_ALT_ON else 0)
-                            val eventTime = android.os.SystemClock.uptimeMillis()
-                            currentInputConnection?.sendKeyEvent(
-                                android.view.KeyEvent(eventTime, eventTime, android.view.KeyEvent.ACTION_DOWN, keyCode, 0, meta)
-                            )
-                            currentInputConnection?.sendKeyEvent(
-                                android.view.KeyEvent(eventTime, eventTime, android.view.KeyEvent.ACTION_UP, keyCode, 0, meta)
-                            )
-                        }
-                        ctrlArmed = false
-                        altArmed = false
                     } else if (keyboardMode == 1) {
                         singlishBuffer.append(character)
                         currentInputConnection?.setComposingText(transliterate(singlishBuffer.toString()), 1)
@@ -422,40 +284,26 @@ class VishKeyboardService : InputMethodService() {
                 })
             }
 
-            if (!calculatorMode && !symbolMode && keyboardMode != 2 && index == 2) {
-                val backspaceKey = makeKey("⌫", 1.25f, c.specialKey, keyHeight, 20f, c) {
-                    deleteOneCharacter()
-                }
-                backspaceKey.setOnLongClickListener {
-                    repeatHandler.removeCallbacks(repeatDeleteRunnable)
-                    repeatHandler.postDelayed(repeatDeleteRunnable, 350L)
-                    true
-                }
-                backspaceKey.setOnTouchListener { _, event ->
-                    if (event.action == android.view.MotionEvent.ACTION_UP || event.action == android.view.MotionEvent.ACTION_CANCEL) {
-                        repeatHandler.removeCallbacks(repeatDeleteRunnable)
-                    }
-                    false
-                }
-                line.addView(backspaceKey)
+            if (!calculatorMode && keyboardMode != 2 && index == 2) {
+                line.addView(makeKey("⌫", 1.25f, c.specialKey, keyHeight, 20f, c) {
+                    if (keyboardMode == 1 && singlishBuffer.isNotEmpty()) {
+                        singlishBuffer.deleteCharAt(singlishBuffer.length - 1)
+                        if (singlishBuffer.isEmpty()) currentInputConnection?.setComposingText("", 1)
+                        else currentInputConnection?.setComposingText(transliterate(singlishBuffer.toString()), 1)
+                    } else currentInputConnection?.deleteSurroundingText(1, 0)
+                })
             }
             root.addView(line)
         }
 
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val bottomHeight = (keyHeight + 1).coerceAtLeast(46)
-        bottom.addView(makeKey(if (calculatorMode || symbolMode) "ABC" else "?123", 1.15f, c.specialKey, bottomHeight, 13f, c) {
-            if (calculatorMode) {
-                calculatorMode = false
-                symbolMode = false
-            } else {
-                symbolMode = !symbolMode
-            }
+        bottom.addView(makeKey(if (calculatorMode) "ABC" else "?123", 1.15f, c.specialKey, bottomHeight, 13f, c) {
+            calculatorMode = false
             setInputView(buildKeyboard())
         })
-        bottom.addView(makeKey(if (style == "cute") "❤️" else "☺", .8f,
-            if (style == "cute") c.accent else c.specialKey, bottomHeight, 18f, c) {
-            commitPendingSinglish(if (style == "cute") "❤️" else "🙂")
+        bottom.addView(makeKey("☺", .8f, c.specialKey, bottomHeight, 19f, c) {
+            commitPendingSinglish("🙂")
         })
         bottom.addView(makeKey("🌐", .85f, c.specialKey, bottomHeight, 18f, c) {
             commitPendingSinglish("")
@@ -463,10 +311,8 @@ class VishKeyboardService : InputMethodService() {
             shifted = false
             setInputView(buildKeyboard())
         })
-        bottom.addView(makeKey(if (calculatorMode) "Scientific" else if (keyboardMode == 1) "Singlish" else "English", 2.8f,
-            c.key, bottomHeight, 13f, c) {
-                if (!calculatorMode) commitPendingSinglish(" ")
-            })
+        bottom.addView(makeKey(if (calculatorMode) "Scientific" else if (keyboardMode == 1) "Singlish" else "Hima Board", 2.8f,
+            c.key, bottomHeight, 13f, c) { if (!calculatorMode) commitPendingSinglish(" ") })
         bottom.addView(makeKey(",", .65f, c.specialKey, bottomHeight, 18f, c) {
             commitPendingSinglish(",")
         })
@@ -481,402 +327,7 @@ class VishKeyboardService : InputMethodService() {
                 android.view.KeyEvent.KEYCODE_ENTER))
         })
         root.addView(bottom)
-        return root
-    }
-
-    private fun letterKeyCode(ch: Char): Int = when (ch) {
-        'a' -> android.view.KeyEvent.KEYCODE_A; 'b' -> android.view.KeyEvent.KEYCODE_B
-        'c' -> android.view.KeyEvent.KEYCODE_C; 'd' -> android.view.KeyEvent.KEYCODE_D
-        'e' -> android.view.KeyEvent.KEYCODE_E; 'f' -> android.view.KeyEvent.KEYCODE_F
-        'g' -> android.view.KeyEvent.KEYCODE_G; 'h' -> android.view.KeyEvent.KEYCODE_H
-        'i' -> android.view.KeyEvent.KEYCODE_I; 'j' -> android.view.KeyEvent.KEYCODE_J
-        'k' -> android.view.KeyEvent.KEYCODE_K; 'l' -> android.view.KeyEvent.KEYCODE_L
-        'm' -> android.view.KeyEvent.KEYCODE_M; 'n' -> android.view.KeyEvent.KEYCODE_N
-        'o' -> android.view.KeyEvent.KEYCODE_O; 'p' -> android.view.KeyEvent.KEYCODE_P
-        'q' -> android.view.KeyEvent.KEYCODE_Q; 'r' -> android.view.KeyEvent.KEYCODE_R
-        's' -> android.view.KeyEvent.KEYCODE_S; 't' -> android.view.KeyEvent.KEYCODE_T
-        'u' -> android.view.KeyEvent.KEYCODE_U; 'v' -> android.view.KeyEvent.KEYCODE_V
-        'w' -> android.view.KeyEvent.KEYCODE_W; 'x' -> android.view.KeyEvent.KEYCODE_X
-        'y' -> android.view.KeyEvent.KEYCODE_Y; 'z' -> android.view.KeyEvent.KEYCODE_Z
-        else -> android.view.KeyEvent.KEYCODE_UNKNOWN
-    }
-
-    private fun sendArrow(code: Int) {
-        currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
-        currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
-    }
-
-    private fun readSnippets(): MutableList<String> {
-        val encoded = prefs.getString("custom_snippets", "").orEmpty()
-        return encoded.split("|").filter { it.isNotBlank() }.mapNotNull {
-            try { String(android.util.Base64.decode(it, android.util.Base64.DEFAULT), Charsets.UTF_8) }
-            catch (_: Exception) { null }
-        }.toMutableList()
-    }
-
-    private fun saveSnippets(items: List<String>) {
-        val encoded = items.distinct().take(40).joinToString("|") {
-            android.util.Base64.encodeToString(it.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-        }
-        prefs.edit().putString("custom_snippets", encoded).apply()
-    }
-
-    private fun showSnippetsPopup() {
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = GradientDrawable().apply { setColor(Color.rgb(27, 23, 42)); cornerRadius = dp(22).toFloat() }
-        }
-        val title = TextView(this).apply {
-            text = "✦  Quick phrases"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), dp(7), dp(8), dp(12))
-        }
-        panel.addView(title)
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val defaults = listOf("Hello! 👋", "Thank you! ❤️", "I will reply soon.", "On my way!", "Good morning ☀️", "සුබ උදෑසනක්!", "ස්තුතියි ❤️", "මම පස්සේ කියන්නම්.")
-        (defaults + readSnippets()).distinct().forEach { phrase ->
-            val item = TextView(this).apply {
-                text = phrase
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                setPadding(dp(12), dp(11), dp(12), dp(11))
-                background = GradientDrawable().apply { setColor(Color.rgb(47, 40, 63)); cornerRadius = dp(12).toFloat() }
-                setOnClickListener { currentInputConnection?.commitText(phrase, 1); popupRef?.dismiss() }
-            }
-            list.addView(item, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
-        }
-        val scroll = ScrollView(this).apply { addView(list) }
-        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(230)))
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val input = EditText(this).apply {
-            hint = "Type a phrase to save"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-            setSingleLine(true)
-            background = GradientDrawable().apply { setColor(Color.rgb(48, 41, 63)); cornerRadius = dp(10).toFloat() }
-            setPadding(dp(10), 0, dp(10), 0)
-        }
-        panel.addView(input, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
-        val add = TextView(this).apply {
-            text = "+ Save phrase"
-            gravity = Gravity.CENTER
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(dp(8), dp(12), dp(8), dp(12))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(235, 91, 181), Color.rgb(129, 83, 244))).apply { cornerRadius = dp(12).toFloat() }
-            setOnClickListener {
-                val value = input.text.toString().trim()
-                if (value.isNotEmpty()) { val items = readSnippets(); items.add(0, value); saveSnippets(items); popupRef?.dismiss(); showSnippetsPopup() }
-            }
-        }
-        actions.addView(add, LinearLayout.LayoutParams(0, dp(44), 1f))
-        val close = TextView(this).apply {
-            text = "Close"; gravity = Gravity.CENTER; textSize = 13f; setTextColor(Color.WHITE)
-            setOnClickListener { popupRef?.dismiss() }
-        }
-        actions.addView(close, LinearLayout.LayoutParams(dp(70), dp(44)))
-        panel.addView(actions)
-        val popup = PopupWindow(panel, resources.displayMetrics.widthPixels - dp(32), dp(390), true).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(GradientDrawable().apply { setColor(Color.TRANSPARENT) })
-            elevation = dp(16).toFloat()
-        }
-        popupRef = popup
-        keyboardRoot?.let { popup.showAtLocation(it, Gravity.CENTER, 0, 0) }
-    }
-
-
-    private fun deleteOneCharacter() {
-        if (keyboardMode == 1 && singlishBuffer.isNotEmpty()) {
-            singlishBuffer.deleteCharAt(singlishBuffer.length - 1)
-            if (singlishBuffer.isEmpty()) currentInputConnection?.setComposingText("", 1)
-            else currentInputConnection?.setComposingText(transliterate(singlishBuffer.toString()), 1)
-        } else {
-            currentInputConnection?.deleteSurroundingText(1, 0)
-        }
-    }
-
-    private fun showClockPopup() {
-        val now = Date()
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(22), dp(20), dp(22), dp(18))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(34, 29, 55), Color.rgb(15, 23, 38))
-            ).apply {
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.rgb(183, 105, 235))
-            }
-            elevation = dp(18).toFloat()
-        }
-        panel.addView(TextView(this).apply {
-            text = "HIMA CLOCK"
-            textSize = 12f
-            letterSpacing = .18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(226, 177, 255))
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(24)))
-        val bigTime = TextView(this).apply {
-            text = clockFormat.format(now)
-            textSize = 30f
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(4))
-        }
-        panel.addView(bigTime, LinearLayout.LayoutParams(-1, dp(54)))
-        val dateFormat = SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.getDefault())
-        panel.addView(TextView(this).apply {
-            text = dateFormat.format(now)
-            textSize = 14f
-            setTextColor(Color.rgb(211, 211, 228))
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(30)))
-        panel.addView(TextView(this).apply {
-            text = "Sri Lanka time  •  UTC +5:30"
-            textSize = 11f
-            setTextColor(Color.rgb(170, 163, 190))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, 0)
-        }, LinearLayout.LayoutParams(-1, dp(25)))
-        val popup = PopupWindow(panel, dp(300), dp(180), true).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            elevation = dp(18).toFloat()
-        }
-        popupRef = popup
-        keyboardRoot?.let { popup.showAtLocation(it, Gravity.CENTER, 0, 0) }
-    }
-
-    private fun showLoveAnimation() {
-        val message = TextView(this).apply {
-            text = "I love you\nchuti manika\nhimasha❤️vishath"
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(238, 91, 174), Color.rgb(132, 83, 244))
-            ).apply { cornerRadius = dp(28).toFloat() }
-            elevation = dp(16).toFloat()
-            alpha = 0f
-            scaleX = .55f
-            scaleY = .55f
-        }
-        val popup = PopupWindow(message, dp(300), dp(118), false).apply {
-            isOutsideTouchable = false
-            isTouchable = false
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        }
-        val anchor = keyboardRoot ?: return
-        popup.showAtLocation(anchor, Gravity.CENTER, 0, -dp(28))
-        message.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(280).withEndAction {
-            message.animate().alpha(0f).scaleX(1.12f).scaleY(1.12f)
-                .setStartDelay(1050).setDuration(380).withEndAction { popup.dismiss() }.start()
-        }.start()
-    }
-
-    private fun showEmojiPopup() {
-        val all = listOf(
-            "❤️","🩷","🧡","💛","💚","🩵","💙","💜","🤎","🖤","🤍","💕","💞","💓","💗","💖","💘","💝","💟","❣️","💔","❤️‍🩹",
-            "😀","😃","😄","😁","😆","🥹","😊","😇","🙂","🙃","😉","😍","🥰","😘","😗","😙","😚","🤗","🤭","🫶","🤔","😎",
-            "😂","🤣","😭","🥺","😢","😤","😡","🤯","😴","🤒","😷","🤩","😋","😜","🤪","😏","🙄","😬","😳","🫣",
-            "🌸","🌷","🌹","🌺","🌻","🌼","🪷","🦋","🐻","🐼","🐰","🐱","🐶","🐣","🦄","🌈","⭐","✨","🌙","☀️",
-            "🎀","🎉","🎂","🎁","💐","🍓","🍒","🍑","🍉","🍫","☕","🧸","💍","👑","🔥","💯","🙏","👏","👍","👎"
-        )
-        val favorites = prefs.getString("favorite_emojis", "").orEmpty()
-            .split("|").filter { it.isNotBlank() }.toMutableList()
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(27, 23, 42))
-                cornerRadius = dp(23).toFloat()
-                setStroke(dp(1), Color.rgb(78, 60, 103))
-            }
-            elevation = dp(18).toFloat()
-        }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(TextView(this).apply {
-            text = "♡  Emoji library"
-            textSize = 19f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        header.addView(TextView(this).apply {
-            text = "✕"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
-            setOnClickListener { popupRef?.dismiss() }
-        }, LinearLayout.LayoutParams(dp(42), dp(42)))
-        panel.addView(header)
-        panel.addView(TextView(this).apply {
-            text = "Tap an emoji to type it • ☆ to pin it to your keyboard bar"
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setPadding(dp(4), 0, 0, dp(8))
-        })
-        panel.addView(TextView(this).apply {
-            text = "YOUR FAVORITES"
-            textSize = 11f
-            setTextColor(Color.rgb(211, 151, 255))
-            setPadding(dp(4), dp(5), 0, dp(5))
-        })
-        val favRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        (favorites.take(8).ifEmpty { listOf("❤️","🥰","✨","🌸") }).forEach { em ->
-            val item = TextView(this).apply {
-                text = em
-                textSize = 23f
-                gravity = Gravity.CENTER
-                setOnClickListener { commitPendingSinglish(em); popupRef?.dismiss() }
-            }
-            favRow.addView(item, LinearLayout.LayoutParams(0, dp(42), 1f))
-        }
-        panel.addView(favRow)
-        val scroll = ScrollView(this)
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        all.chunked(6).forEach { group ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            group.forEach { em ->
-                val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-                val emojiButton = TextView(this).apply {
-                    text = em
-                    textSize = 24f
-                    gravity = Gravity.CENTER
-                    setOnClickListener { commitPendingSinglish(em); popupRef?.dismiss() }
-                }
-                cell.addView(emojiButton, LinearLayout.LayoutParams(-1, dp(42)))
-                val pin = TextView(this).apply {
-                    text = if (favorites.contains(em)) "★" else "☆"
-                    textSize = 13f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.rgb(218, 166, 255))
-                    setOnClickListener {
-                        if (favorites.contains(em)) favorites.remove(em)
-                        else if (favorites.size < 8) favorites.add(0, em)
-                        prefs.edit().putString("favorite_emojis", favorites.distinct().joinToString("|")).apply()
-                        popupRef?.dismiss()
-                        showEmojiPopup()
-                        keyboardRoot?.let { setInputView(buildKeyboard()) }
-                    }
-                }
-                cell.addView(pin, LinearLayout.LayoutParams(-1, dp(22)))
-                row.addView(cell, LinearLayout.LayoutParams(0, dp(64), 1f))
-            }
-            repeat(6 - group.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(64), 1f)) }
-            grid.addView(row)
-        }
-        scroll.addView(grid)
-        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(310)))
-        val popup = PopupWindow(panel, resources.displayMetrics.widthPixels - dp(26), dp(470), true).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(GradientDrawable().apply { setColor(Color.TRANSPARENT) })
-            elevation = dp(20).toFloat()
-        }
-        popupRef = popup
-        keyboardRoot?.let { popup.showAtLocation(it, Gravity.CENTER, 0, 0) }
-    }
-
-    private object ScientificMath {
-        fun evaluate(source: String): String {
-            val parser = Parser(source)
-            val value = parser.parse()
-            if (!value.isFinite()) throw IllegalArgumentException("Invalid result")
-            val rounded = if (kotlin.math.abs(value - kotlin.math.round(value)) < 1e-10)
-                kotlin.math.round(value).toLong().toString()
-            else String.format(java.util.Locale.US, "%.10f", value).trimEnd('0').trimEnd('.')
-            return rounded
-        }
-
-        private class Parser(private val input: String) {
-            private var pos = 0
-            fun parse(): Double {
-                val result = expression()
-                skip()
-                if (pos != input.length) error("Unexpected character")
-                return result
-            }
-            private fun skip() { while (pos < input.length && input[pos].isWhitespace()) pos++ }
-            private fun eat(c: Char): Boolean {
-                skip()
-                if (pos < input.length && input[pos] == c) { pos++; return true }
-                return false
-            }
-            private fun expression(): Double {
-                var value = term()
-                while (true) {
-                    value = when {
-                        eat('+') -> value + term()
-                        eat('-') -> value - term()
-                        else -> return value
-                    }
-                }
-            }
-            private fun term(): Double {
-                var value = power()
-                while (true) {
-                    value = when {
-                        eat('*') -> value * power()
-                        eat('/') -> value / power()
-                        eat('%') -> value % power()
-                        else -> return value
-                    }
-                }
-            }
-            private fun power(): Double {
-                var value = unary()
-                if (eat('^')) value = Math.pow(value, power())
-                return value
-            }
-            private fun unary(): Double {
-                if (eat('+')) return unary()
-                if (eat('-')) return -unary()
-                return atom()
-            }
-            private fun atom(): Double {
-                skip()
-                if (eat('(')) {
-                    val v = expression()
-                    if (!eat(')')) error("Missing )")
-                    return v
-                }
-                if (pos < input.length && input[pos].isDigit() || (pos < input.length && input[pos] == '.')) {
-                    val start = pos
-                    while (pos < input.length && (input[pos].isDigit() || input[pos] == '.')) pos++
-                    return input.substring(start, pos).toDouble()
-                }
-                val start = pos
-                while (pos < input.length && input[pos].isLetter()) pos++
-                val name = input.substring(start, pos).lowercase()
-                if (name == "pi") return Math.PI
-                if (name == "e") return Math.E
-                if (name in listOf("sin","cos","tan","sqrt","log","ln")) {
-                    if (!eat('(')) error("Missing function bracket")
-                    val x = expression()
-                    if (!eat(')')) error("Missing function )")
-                    return when (name) {
-                        "sin" -> kotlin.math.sin(Math.toRadians(x))
-                        "cos" -> kotlin.math.cos(Math.toRadians(x))
-                        "tan" -> kotlin.math.tan(Math.toRadians(x))
-                        "sqrt" -> kotlin.math.sqrt(x)
-                        "log" -> kotlin.math.log10(x)
-                        else -> kotlin.math.ln(x)
-                    }
-                }
-                error("Invalid expression")
-            }
-        }
+        return container
     }
 
     private fun showClipboardPopup() {
@@ -1113,27 +564,20 @@ class VishKeyboardService : InputMethodService() {
         val alphaColor = Color.argb((opacity * 255 / 100), Color.red(color), Color.green(color), Color.blue(color))
         val shape = GradientDrawable().apply {
             setColor(alphaColor)
-            val style = prefs.getString("keyboardStyle", "normal")
-            val defaultRadius = if (style == "cute") 17 else if (style == "developer") 6 else 12
-            cornerRadius = dp(prefs.getInt("keyRoundness", defaultRadius).coerceIn(4, 22)).toFloat()
+            cornerRadius = dp(prefs.getInt("keyRoundness", 12).coerceIn(4, 22)).toFloat()
             setStroke(dp(1), Color.argb(34, Color.red(colors.text), Color.green(colors.text), Color.blue(colors.text)))
         }
         background = if (prefs.getBoolean("touchEffect", true)) {
             RippleDrawable(ColorStateList.valueOf(Color.argb(100, Color.red(colors.accent), Color.green(colors.accent), Color.blue(colors.accent))), shape, null)
         } else shape
-        typeface = if (prefs.getString("keyboardStyle", "normal") == "developer" || prefs.getString("fontStyle", "rounded") == "mono") Typeface.MONOSPACE else Typeface.DEFAULT
+        typeface = if (prefs.getString("fontStyle", "rounded") == "mono") Typeface.MONOSPACE else Typeface.DEFAULT
         layoutParams = LinearLayout.LayoutParams(0, dp(height), weight).apply {
             setMargins(dp(2), dp(3), dp(2), dp(3))
         }
         elevation = dp(1).toFloat()
         setOnClickListener {
-            animate().cancel()
-            scaleX = 1f
-            scaleY = 1f
-            animate().scaleX(.94f).scaleY(.94f).setDuration(65).withEndAction {
-                animate().scaleX(1f).scaleY(1f).setDuration(105).start()
-            }.start()
-            startRgbRipple(this)
+            alpha = .86f
+            post { alpha = 1f }
             if (prefs.getBoolean("vibration", true)) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             if (prefs.getBoolean("sound", false)) {
                 try { (getSystemService(Context.AUDIO_SERVICE) as AudioManager)
@@ -1143,132 +587,133 @@ class VishKeyboardService : InputMethodService() {
         }
     }
 
-    private fun startRgbRipple(source: View) {
-        val root = keyboardRoot ?: return
-        val rootLocation = IntArray(2)
-        val keyLocation = IntArray(2)
-        root.getLocationOnScreen(rootLocation)
-        source.getLocationOnScreen(keyLocation)
-        val x = keyLocation[0] - rootLocation[0] + source.width / 2f
-        val y = keyLocation[1] - rootLocation[1] + source.height / 2f
-        (root.foreground as? RgbRippleDrawable)?.start(x, y)
-    }
-
-    /** A water-like RGB pulse that begins at the pressed key and travels around
-     * the keyboard's outer edge before fading away. */
-    private inner class RgbRippleDrawable : Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val path = Path()
-        private val segment = Path()
-        private val rect = RectF()
-        private var animator: ValueAnimator? = null
-        private var progress = 0f
-        private var touchX = 0f
-        private var touchY = 0f
-        private var startDistance = 0f
-        private var perimeter = 1f
-        private var alphaValue = 255
-        private val rainbow = intArrayOf(
-            Color.CYAN, Color.BLUE, Color.MAGENTA, Color.RED,
-            Color.YELLOW, Color.GREEN, Color.CYAN
-        )
-
-        fun start(x: Float, y: Float) {
-            touchX = x
-            touchY = y
-            progress = 0f
-            alphaValue = 255
-            animator?.cancel()
-            animator = ValueAnimator.ofFloat(0f, 1.25f).apply {
-                duration = 1650L
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    progress = it.animatedValue as Float
-                    alphaValue = if (progress <= 1f) 255 else
-                        (255f * (1f - ((progress - 1f) / .25f))).toInt().coerceIn(0, 255)
-                    invalidateSelf()
-                }
-                start()
-            }
-        }
-
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            if (b.width() <= 0 || b.height() <= 0 || progress <= 0f) return
-            val inset = 7f
-            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
-            path.reset()
-            path.addRoundRect(rect, 22f, 22f, Path.Direction.CW)
-            val measure = PathMeasure(path, false)
-            perimeter = measure.length.coerceAtLeast(1f)
-
-            val px = touchX.coerceIn(rect.left, rect.right)
-            val py = touchY.coerceIn(rect.top, rect.bottom)
-            val distances = floatArrayOf(
-                kotlin.math.abs(py - rect.top),
-                kotlin.math.abs(px - rect.right),
-                kotlin.math.abs(py - rect.bottom),
-                kotlin.math.abs(px - rect.left)
-            )
-            val edge = distances.indices.minByOrNull { distances[it] } ?: 0
-            startDistance = when (edge) {
-                0 -> (px - rect.left) / rect.width().coerceAtLeast(1f) * perimeter * .25f
-                1 -> perimeter * (.25f + (py - rect.top) / rect.height().coerceAtLeast(1f) * .25f)
-                2 -> perimeter * (.5f + (rect.right - px) / rect.width().coerceAtLeast(1f) * .25f)
-                else -> perimeter * (.75f + (rect.bottom - py) / rect.height().coerceAtLeast(1f) * .25f)
-            }
-
-            val routeProgress = progress.coerceAtMost(1f)
-            val shader = android.graphics.SweepGradient(
-                rect.centerX(), rect.centerY(), rainbow, null
-            )
-            val matrix = Matrix().apply {
-                setRotate(routeProgress * 360f, rect.centerX(), rect.centerY())
-            }
-            shader.setLocalMatrix(matrix)
-            paint.shader = shader
-            paint.strokeWidth = 6f
-            paint.alpha = alphaValue
-            glowPaint.shader = shader
-            glowPaint.strokeWidth = 17f
-            glowPaint.alpha = (alphaValue * .30f).toInt().coerceIn(0, 255)
-
-            val travelled = perimeter * routeProgress
-            segment.reset()
-            val end = startDistance + travelled
-            if (end <= perimeter) {
-                measure.getSegment(startDistance, end, segment, true)
-            } else {
-                measure.getSegment(startDistance, perimeter, segment, true)
-                measure.getSegment(0f, end - perimeter, segment, true)
-            }
-            // Draw only on the keyboard's outer rounded border: soft glow + sharp RGB trail.
-            canvas.drawPath(segment, glowPaint)
-            canvas.drawPath(segment, paint)
-            paint.shader = null
-            glowPaint.shader = null
-        }
-
-        override fun setAlpha(alpha: Int) { alphaValue = alpha; invalidateSelf() }
-        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
-        @Deprecated("Deprecated in Android")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        mainHandler.removeCallbacks(rotateRunnable)
+    }
+
+    // All chosen keyboard photos, falling back to the single photo saved by older versions
+    private fun photoList(): List<String> {
+        val list = prefs.getString("imageList", null)?.split("|")?.filter { it.isNotBlank() }.orEmpty()
+        if (list.isNotEmpty()) return list
+        return listOfNotNull(prefs.getString("image", null))
+    }
+
+    private fun rotateMs(): Long = prefs.getInt("rotateSec", 10).coerceIn(3, 600) * 1000L
+
+    private fun keyboardHeightDp(): Int = prefs.getInt("height", 410).coerceIn(340, 460)
+
+    private fun startRotation() {
+        mainHandler.removeCallbacks(rotateRunnable)
+        if (photoList().size > 1) mainHandler.postDelayed(rotateRunnable, rotateMs())
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        showGreeting()
+        startRotation()
+    }
+
+    private fun showGreeting() {
+        val v = greetingView ?: return
+        mainHandler.removeCallbacks(hideGreetingRunnable)
+        v.animate().cancel()
+        v.visibility = View.VISIBLE
+        v.alpha = 1f
+        mainHandler.postDelayed(hideGreetingRunnable, 2500)
+    }
+
+    // Decode the photo once at reduced size instead of full camera resolution on every rebuild.
+    private fun loadBackground(raw: String, maxPx: Int): android.graphics.Bitmap? {
+        bgCache?.takeIf { it.first == raw }?.let { return it.second }
+        return try {
+            val uri = Uri.parse(raw)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (bounds.outWidth / sample > maxPx * 2 || bounds.outHeight / sample > maxPx * 2) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            bmp?.also { bgCache = raw to it }
+        } catch (_: Exception) { null }
+    }
+
+    // Scale the photo so it fully covers w x h (keeping aspect ratio), then cut the overflow from the centre.
+    private fun centerCropToFit(src: android.graphics.Bitmap, w: Int, h: Int): android.graphics.Bitmap {
+        if (w <= 0 || h <= 0 || src.width <= 0 || src.height <= 0) return src
+        val scale = maxOf(w.toFloat() / src.width, h.toFloat() / src.height)
+        val sw = maxOf(w, Math.round(src.width * scale))
+        val sh = maxOf(h, Math.round(src.height * scale))
+        val scaled = android.graphics.Bitmap.createScaledBitmap(src, sw, sh, true)
+        val x = (sw - w) / 2
+        val y = (sh - h) / 2
+        return android.graphics.Bitmap.createBitmap(scaled, x, y, w, h)
+    }
+
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        val r = Color.red(a) + (Color.red(b) - Color.red(a)) * t
+        val g = Color.green(a) + (Color.green(b) - Color.green(a)) * t
+        val bl = Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t
+        return Color.rgb(r.toInt(), g.toInt(), bl.toInt())
+    }
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         shifted = attribute?.inputType?.and(0x0000000f) == 2
         singlishBuffer.clear()
+    }
+}
+
+private const val GREETING = "Hima for you ♡"
+
+// Slow gradient wave behind the keys. Only runs while the keyboard window is visible.
+private class AnimatedBgView(ctx: Context, private val c1: Int, private val c2: Int) : View(ctx) {
+    private val paint = Paint()
+    private var phase = 0f
+    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 8000L
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            phase = it.animatedFraction
+            invalidate()
+        }
+    }
+
+    private fun startAnim() { if (!animator.isRunning) animator.start() }
+    private fun stopAnim() { animator.cancel() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startAnim()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopAnim()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) startAnim() else stopAnim()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val wave = sin(phase * 2 * PI).toFloat() * 0.5f + 0.5f
+        val mid = 0.3f + 0.4f * wave
+        paint.shader = LinearGradient(
+            0f, 0f, w, h,
+            intArrayOf(c1, c2, c1),
+            floatArrayOf(0f, mid, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, paint)
     }
 }
