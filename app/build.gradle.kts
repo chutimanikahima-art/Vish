@@ -9,8 +9,8 @@ android {
         applicationId = "com.vish.keyboard"
         minSdk = 23
         targetSdk = 35
-        versionCode = 18
-        versionName = "3.8"
+        versionCode = 19
+        versionName = "4.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

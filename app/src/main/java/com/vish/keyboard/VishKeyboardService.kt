@@ -733,72 +733,99 @@ class VishKeyboardService : InputMethodService() {
     }
 
     private fun showLoveAnimation() {
-        val panel = LinearLayout(this).apply {
+        val anchor = keyboardRoot ?: return
+        popupRef?.dismiss()
+
+        // Transparent overlay: only floating hearts and animated lettering, no card or backdrop.
+        val overlay = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            isClickable = false
+        }
+        val message = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(255, 105, 180), Color.rgb(177, 91, 245), Color.rgb(88, 145, 255))
-            ).apply {
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.argb(150, 255, 255, 255))
-            }
-            elevation = dp(20).toFloat()
+            setBackgroundColor(Color.TRANSPARENT)
             alpha = 0f
-            scaleX = .55f
-            scaleY = .55f
-            rotation = -3f
+            translationY = dp(18).toFloat()
         }
-        panel.addView(TextView(this).apply {
-            text = "💗  ✨  💗"
-            textSize = 21f
+        val heartLine = TextView(this).apply {
+            text = "♡   💗   ♡"
+            textSize = 27f
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(30)))
-        panel.addView(TextView(this).apply {
+            setTextColor(Color.rgb(255, 126, 190))
+            setShadowLayer(dp(9).toFloat(), 0f, 0f, Color.rgb(255, 70, 160))
+        }
+        val first = TextView(this).apply {
             text = "I love you"
-            textSize = 21f
+            textSize = 23f
             typeface = Typeface.create("sans-serif-rounded", Typeface.BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(34)))
-        panel.addView(TextView(this).apply {
+            setShadowLayer(dp(8).toFloat(), 0f, 0f, Color.rgb(255, 75, 160))
+        }
+        val second = TextView(this).apply {
             text = "chuti manika"
-            textSize = 18f
+            textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+            setTextColor(Color.rgb(255, 190, 220))
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(28)))
-        panel.addView(TextView(this).apply {
+            setShadowLayer(dp(7).toFloat(), 0f, 0f, Color.rgb(236, 70, 160))
+        }
+        val third = TextView(this).apply {
             text = "himasha❤️vishath"
-            textSize = 17f
+            textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(28)))
-        val popup = PopupWindow(panel, dp(306), dp(166), false).apply {
+            setShadowLayer(dp(8).toFloat(), 0f, 0f, Color.rgb(255, 70, 160))
+        }
+        message.addView(heartLine, LinearLayout.LayoutParams(-1, dp(42)))
+        message.addView(first, LinearLayout.LayoutParams(-1, dp(38)))
+        message.addView(second, LinearLayout.LayoutParams(-1, dp(34)))
+        message.addView(third, LinearLayout.LayoutParams(-1, dp(36)))
+        overlay.addView(message, android.widget.FrameLayout.LayoutParams(-1, dp(170), Gravity.CENTER))
+
+        val heartTexts = listOf("♡", "💗", "💕", "♥", "✨", "💖")
+        heartTexts.forEachIndexed { index, symbol ->
+            val particle = TextView(this).apply {
+                text = symbol
+                textSize = if (index % 2 == 0) 22f else 18f
+                alpha = 0f
+                setShadowLayer(dp(6).toFloat(), 0f, 0f, Color.rgb(255, 80, 170))
+            }
+            val x = dp(24 + index * 43)
+            val y = dp(92 + (index % 3) * 22)
+            overlay.addView(particle, android.widget.FrameLayout.LayoutParams(dp(42), dp(42)).apply {
+                leftMargin = x
+                topMargin = y
+            })
+            particle.animate().alpha(1f).translationY(-dp(52 + (index % 3) * 18).toFloat())
+                .setStartDelay(index * 85L).setDuration(850)
+                .withEndAction { particle.animate().alpha(0f).setDuration(280).start() }
+                .start()
+        }
+
+        val popup = PopupWindow(overlay, resources.displayMetrics.widthPixels, dp(220), false).apply {
             isOutsideTouchable = false
             isTouchable = false
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         }
-        val anchor = keyboardRoot ?: return
-        popup.showAtLocation(anchor, Gravity.CENTER, 0, -dp(28))
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f)
-            .setDuration(520).setInterpolator(android.view.animation.OvershootInterpolator(1.15f))
+        popupRef = popup
+        popup.showAtLocation(anchor, Gravity.CENTER, 0, -dp(22))
+
+        message.animate().alpha(1f).translationY(0f).setDuration(420)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.12f))
             .withEndAction {
-                val pulse = android.animation.ValueAnimator.ofFloat(1f, 1.035f, 1f).apply {
-                    duration = 650L
-                    repeatCount = 1
-                    addUpdateListener { animator ->
-                        val scale = animator.animatedValue as Float
-                        panel.scaleX = scale
-                        panel.scaleY = scale
-                    }
-                    start()
-                }
-                panel.animate().alpha(0f).translationY(-dp(18).toFloat())
-                    .setStartDelay(1450).setDuration(420)
-                    .withEndAction { popup.dismiss() }.start()
+                message.animate().scaleX(1.045f).scaleY(1.045f).setDuration(320)
+                    .withEndAction {
+                        message.animate().scaleX(1f).scaleY(1f).setDuration(220).start()
+                        message.animate().alpha(0f).translationY(-dp(16).toFloat())
+                            .setStartDelay(1450).setDuration(420)
+                            .withEndAction {
+                                popup.dismiss()
+                                if (popupRef === popup) popupRef = null
+                            }.start()
+                    }.start()
             }.start()
     }
 
@@ -861,6 +888,10 @@ class VishKeyboardService : InputMethodService() {
             favRow.addView(item, LinearLayout.LayoutParams(0, dp(42), 1f))
         }
         panel.addView(favRow)
+        val popupHeight = minOf(
+            dp(470),
+            (resources.displayMetrics.heightPixels - dp(80)).coerceAtLeast(dp(320))
+        )
         val scroll = ScrollView(this)
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         all.chunked(6).forEach { group ->
@@ -885,7 +916,7 @@ class VishKeyboardService : InputMethodService() {
                         prefs.edit().putString("favorite_emojis", favorites.distinct().joinToString("|")).apply()
                         popupRef?.dismiss()
                         setInputView(buildKeyboard())
-                        showEmojiPopup()
+                        keyboardRoot?.post { showEmojiPopup() }
                     }
                 }
                 cell.addView(pin, LinearLayout.LayoutParams(-1, dp(22)))
@@ -895,8 +926,8 @@ class VishKeyboardService : InputMethodService() {
             grid.addView(row)
         }
         scroll.addView(grid)
-        panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(310)))
-        val popup = PopupWindow(panel, resources.displayMetrics.widthPixels - dp(26), dp(470), true).apply {
+        panel.addView(scroll, LinearLayout.LayoutParams(-1, (popupHeight - dp(160)).coerceAtLeast(dp(150))))
+        val popup = PopupWindow(panel, resources.displayMetrics.widthPixels - dp(26), popupHeight, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(GradientDrawable().apply { setColor(Color.TRANSPARENT) })
             elevation = dp(20).toFloat()
@@ -996,6 +1027,18 @@ class VishKeyboardService : InputMethodService() {
         }
     }
 
+    private fun pasteClipboardText(value: String) {
+        if (value.isBlank()) return
+        val connection = currentInputConnection
+        if (connection == null) {
+            android.widget.Toast.makeText(this, "Tap a text field first, then open Clipboard.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        commitPendingSinglish("")
+        connection.commitText(value, 1)
+        popupRef?.dismiss()
+    }
+
     private fun showClipboardPopup() {
         popupRef?.dismiss()
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1003,9 +1046,14 @@ class VishKeyboardService : InputMethodService() {
             val clip = if (clipboard.hasPrimaryClip()) clipboard.primaryClip else null
             if (clip != null && clip.itemCount > 0) {
                 val item = clip.getItemAt(0)
-                (item.text?.toString() ?: item.coerceToText(this)?.toString()).orEmpty()
+                val plain = item.text?.toString()
+                (plain ?: item.coerceToText(this)?.toString()).orEmpty()
             } else ""
-        } catch (_: Exception) { "" }
+        } catch (_: SecurityException) {
+            ""
+        } catch (_: RuntimeException) {
+            ""
+        }
 
         fun readPins(): MutableList<String> {
             val encoded = prefs.getString("clipboard_pins", "").orEmpty()
@@ -1074,11 +1122,7 @@ class VishKeyboardService : InputMethodService() {
             }
             maxLines = 4
             setOnClickListener {
-                if (currentText.isNotBlank()) {
-                    commitPendingSinglish("")
-                    currentInputConnection?.commitText(currentText, 1)
-                    popupRef?.dismiss()
-                }
+                if (currentText.isNotBlank()) pasteClipboardText(currentText)
             }
         }
         panel.addView(latestCard, LinearLayout.LayoutParams(-1, -2).apply {
@@ -1098,6 +1142,10 @@ class VishKeyboardService : InputMethodService() {
             topMargin = dp(8)
         })
         panel.addView(label("PINNED", 11f, Color.rgb(184, 145, 255), true))
+        val clipboardPopupHeight = minOf(
+            dp(430),
+            (resources.displayMetrics.heightPixels - dp(80)).coerceAtLeast(dp(300))
+        )
         val pinnedScroll = ScrollView(this).apply {
             isFillViewport = false
         }
@@ -1118,9 +1166,7 @@ class VishKeyboardService : InputMethodService() {
                 row.addView(label(item.take(90), 13f, Color.WHITE).apply {
                     maxLines = 2
                     setOnClickListener {
-                        commitPendingSinglish("")
-                        currentInputConnection?.commitText(item, 1)
-                        popupRef?.dismiss()
+                        pasteClipboardText(item)
                     }
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(label("×", 19f, Color.rgb(255, 139, 174)).apply {
@@ -1139,11 +1185,11 @@ class VishKeyboardService : InputMethodService() {
             }
         }
         pinnedScroll.addView(pinnedList)
-        panel.addView(pinnedScroll, LinearLayout.LayoutParams(-1, dp(150)))
+        panel.addView(pinnedScroll, LinearLayout.LayoutParams(-1, (clipboardPopupHeight - dp(270)).coerceAtLeast(dp(80))))
         panel.addView(label("Tap a clip to paste it. Pin important text to keep it here.", 11f, Color.LTGRAY))
 
         val popup = PopupWindow(panel, resources.displayMetrics.widthPixels - dp(28),
-            dp(430), true).apply {
+            clipboardPopupHeight, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(GradientDrawable().apply { setColor(Color.TRANSPARENT) })
             elevation = dp(18).toFloat()

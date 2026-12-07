@@ -222,6 +222,8 @@ class MainActivity : Activity() {
             buildSetup(content, p)
         } else if (currentPage == "settings") {
             buildSettings(content, p)
+        } else if (currentPage == "developer") {
+            buildDeveloperInfo(content, p)
         } else {
             currentPage = "home"
             buildHome(content, p)
@@ -299,10 +301,17 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(ImageView(this).apply {
+        val appLogo = ImageView(this).apply {
             setImageResource(R.drawable.hima_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
-        }, LinearLayout.LayoutParams(dp(58), dp(58)))
+            contentDescription = "HIMA Board logo"
+            setOnClickListener {
+                animate().cancel()
+                animate().scaleX(1.12f).scaleY(1.12f).setDuration(150)
+                    .withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(180).start() }.start()
+            }
+        }
+        header.addView(appLogo, LinearLayout.LayoutParams(dp(58), dp(58)))
 
         val heading = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -328,6 +337,21 @@ class MainActivity : Activity() {
             addView(keyboardPreview(p))
         }
         parent.addView(hero)
+        hero.alpha = 0f
+        hero.translationY = dp(14).toFloat()
+        hero.animate().alpha(1f).translationY(0f).setDuration(420)
+            .setInterpolator(AccelerateDecelerateInterpolator()).start()
+
+        val shortcutRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        shortcutRow.addView(smallButton("⚙  Settings", p) {
+            currentPage = "settings"; render()
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(5) })
+        shortcutRow.addView(smallButton("✦  Developer", p) {
+            currentPage = "developer"; render()
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(5) })
+        parent.addView(space(12))
+        parent.addView(shortcutRow)
+
         val styleNow = (prefs.getString("keyboardStyle", "normal") ?: "normal").replaceFirstChar { it.uppercase() }
         parent.addView(card(p, p.raised).apply {
             addView(text("Current keyboard style", 13f, p.muted))
@@ -386,9 +410,24 @@ class MainActivity : Activity() {
     private fun buildSettings(parent: LinearLayout, p: Palette) {
         parent.addView(text("Settings", 27f, p.text, true))
         parent.addView(text(
-            "Customize the app and keyboard together.",
+            "Customize your HIMA Board app experience. Keyboard layout stays familiar.",
             14f, p.muted
-        ).apply { setPadding(0, dp(5), 0, dp(18)) })
+        ).apply { setPadding(0, dp(5), 0, dp(14)) })
+        val settingsHero = card(p, p.raised).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(p.accent, Color.rgb(126, 83, 226), Color.rgb(54, 133, 220))
+            ).apply { cornerRadius = dp(22).toFloat() }
+            addView(text("MAKE IT YOUR HIMA", 12f, Color.WHITE, true))
+            addView(text("Your style, your keyboard.", 19f, Color.WHITE, true)
+                .apply { setPadding(0, dp(5), 0, dp(4)) })
+            addView(text("Choose colors, size, wallpaper and typing tools below.", 12f, Color.WHITE))
+        }
+        parent.addView(settingsHero)
+        settingsHero.alpha = 0f
+        settingsHero.translationY = dp(10).toFloat()
+        settingsHero.animate().alpha(1f).translationY(0f).setDuration(380).start()
+        parent.addView(space(8))
 
         parent.addView(section("Keyboard style", p))
         parent.addView(text("Switch the keyboard between Cute, Normal and Developer layouts.", 13f, p.muted))
@@ -672,7 +711,7 @@ class MainActivity : Activity() {
         parent.addView(actionButton("Restore from clipboard", p) { restoreSettingsBackup() })
 
         parent.addView(space(16))
-        parent.addView(text("Hima Board  •  Version 3.4", 13f, p.muted).apply {
+        parent.addView(text("Hima Board  •  Version 4.0", 13f, p.muted).apply {
             gravity = Gravity.CENTER
         })
         parent.addView(text("Developed by Vishath Kaushika", 12f, p.muted).apply {
@@ -722,6 +761,58 @@ class MainActivity : Activity() {
         } catch (_: Exception) { toast("Backup code is invalid") }
     }
 
+    private fun buildDeveloperInfo(parent: LinearLayout, p: Palette) {
+        parent.addView(text("Developer info", 27f, p.text, true))
+        parent.addView(text("About the people and build behind HIMA Board.", 14f, p.muted)
+            .apply { setPadding(0, dp(5), 0, dp(18)) })
+
+        val hero = card(p, p.raised).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(235, 83, 177), Color.rgb(132, 79, 235), Color.rgb(55, 128, 224))
+            ).apply { cornerRadius = dp(26).toFloat() }
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.hima_logo)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(92), dp(92)))
+            addView(text("HIMA Board", 25f, Color.WHITE, true))
+            addView(text("Version 4.0  •  Android", 13f, Color.WHITE))
+            addView(text("A keyboard experience made for your style.", 13f, Color.WHITE)
+                .apply { setPadding(0, dp(8), 0, 0) })
+        }
+        parent.addView(hero)
+        hero.alpha = 0f
+        hero.scaleX = .96f
+        hero.scaleY = .96f
+        hero.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(460).start()
+
+        parent.addView(section("Developer", p))
+        parent.addView(card(p, p.surface).apply {
+            addView(text("Vishath Kaushika", 19f, p.text, true))
+            addView(text("HIMA Board project developer", 13f, p.muted))
+        })
+        parent.addView(section("Built-in features", p))
+        listOf(
+            "Sinhala, English and Singlish typing",
+            "Cute, Normal and Developer keyboard styles",
+            "Emoji library and favorites",
+            "Clipboard and pinned text",
+            "Live wallpaper and RGB customization",
+            "Clock, calculator and typing tools"
+        ).forEach { feature ->
+            parent.addView(infoRow(p, feature, "Included", "✦"))
+        }
+        parent.addView(section("App details", p))
+        parent.addView(infoRow(p, "Application", "HIMA Board", "⌨"))
+        parent.addView(infoRow(p, "Version", "4.0", "✓"))
+        parent.addView(infoRow(p, "Platform", "Android", "▣"))
+        parent.addView(actionButton("Back to Home", p) {
+            currentPage = "home"
+            render()
+        })
+    }
+
     private fun buildBottomNav(p: Palette): View {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -733,6 +824,9 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(54), 1f))
         bar.addView(navButton("⚙", "Settings", currentPage == "settings", p) {
             currentPage = "settings"; render()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        bar.addView(navButton("✦", "Dev info", currentPage == "developer", p) {
+            currentPage = "developer"; render()
         }, LinearLayout.LayoutParams(0, dp(54), 1f))
         return bar
     }

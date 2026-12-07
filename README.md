@@ -1,13 +1,14 @@
-# HIMA Board v3.8
+# HIMA Board v4.0 — Premium App Redesign
 
-## v3.8 updates
-- First launch asks whether the keyboard user prefers the Girl/Pink or Boy/Blue color profile; the choice can be changed later in Settings.
-- Live keyboard wallpaper slideshow: select multiple gallery photos and the keyboard background rotates every 10 seconds while the keyboard is open.
-- Slightly larger default letter keys and expanded keyboard height/key-size controls.
-- HIMA logo tap now displays a more polished animated message: “I love you / chuti manika / himasha❤️vishath”.
-- Improved emoji insertion so emojis commit cleanly after pending Singlish text; fixed the favorite-emoji refresh order.
-- Improved clipboard text reading and paste handling, including pending Singlish text.
-- Keeps the live clock and RGB keyboard border/color picker features.
+## v4.0 updates
+- Redesigned the HIMA Board app home experience with animated hero entrance and quick navigation shortcuts.
+- Added a dedicated Developer Info page and a third bottom navigation destination.
+- Added animated app logo interaction and polished app information cards.
+- Preserved the existing keyboard layout and typing features.
+- Reworked the keyboard HIMA logo tap animation: floating heart particles and animated text, with no colored popup card or background panel.
+- Improved emoji favorite refresh by reopening the emoji library after the rebuilt keyboard view is attached.
+- Hardened clipboard text retrieval and unified clipboard paste handling, including pending Singlish text.
+- Existing live wallpaper, RGB border, color selectors, keyboard sizing, clock, calculator, and theme features remain in the project.
 
 ## Build with GitHub Actions
 Push this project to your existing GitHub repository and open **Actions** to download the APK artifact after the workflow completes.
@@ -18,9 +19,11 @@ Push this project to your existing GitHub repository and open **Actions** to dow
 ```sh
 cd ~/Vish
 git add .
-git commit -m "HIMA Board v3.8 live wallpaper and fixes"
+git commit -m "HIMA Board v4.0 app redesign"
 git push
 ```
 3. Open GitHub → **Actions** and check the APK build.
 
-The slideshow changes the keyboard background only; it does not replace Android's phone home-screen wallpaper.
+## Notes
+- The on-keyboard layout has intentionally not been redesigned.
+- Clipboard history is limited by Android's system clipboard access; the app supports the current copied text plus locally pinned clips.
