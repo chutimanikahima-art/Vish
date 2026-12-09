@@ -251,7 +251,11 @@ class MainActivity : Activity() {
         scroll.addView(content)
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         if (setupComplete) page.addView(buildBottomNav(p))
+        page.alpha = 0f
+        page.translationY = dp(10).toFloat()
         setContentView(page)
+        page.animate().alpha(1f).translationY(0f).setDuration(260)
+            .setInterpolator(AccelerateDecelerateInterpolator()).start()
     }
 
     private fun buildSetup(parent: LinearLayout, p: Palette) {
@@ -518,7 +522,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(86), dp(86)))
             addView(text("HIMA KEYBOARD", 21f, p.text, true))
             addView(text("Developed by Vishath Kaushika", 13f, p.muted))
-            addView(text("Android • Kotlin Native • Version 4.0", 12f, p.muted))
+            addView(text("Android • Kotlin Native • Version 4.1", 12f, p.muted))
         })
         parent.addView(section("Developer tools", p))
         parent.addView(actionButton("Open Developer keyboard style", p) {

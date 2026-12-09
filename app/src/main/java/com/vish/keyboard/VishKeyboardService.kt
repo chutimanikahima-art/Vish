@@ -201,7 +201,7 @@ class VishKeyboardService : InputMethodService() {
             setBackgroundColor(if (prefs.contains("color")) prefs.getInt("color", c.background) else c.background)
         }
         keyboardRoot = root
-        root.foreground = RgbRippleDrawable()
+        root.foreground = null
         wallpaperHandler.removeCallbacks(wallpaperTick)
         val liveSlides = wallpaperUris()
         if (liveSlides.isNotEmpty()) {
@@ -254,6 +254,7 @@ class VishKeyboardService : InputMethodService() {
         }
         toolbar.addView(makeKey("▤", .8f, c.specialKey, 34, 18f, c) { showClipboardPopup() })
         toolbar.addView(makeKey("✦", .72f, c.specialKey, 34, 17f, c) { showSnippetsPopup() })
+        toolbar.addView(makeKey("⋮", .72f, c.specialKey, 34, 19f, c) { showQuickToolsPopup() })
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -732,72 +733,140 @@ class VishKeyboardService : InputMethodService() {
         keyboardRoot?.let { popup.showAtLocation(it, Gravity.CENTER, 0, 0) }
     }
 
-    private fun showLoveAnimation() {
+    private fun showQuickToolsPopup() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(255, 105, 180), Color.rgb(177, 91, 245), Color.rgb(88, 145, 255))
-            ).apply {
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.argb(150, 255, 255, 255))
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(27, 31, 43))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.argb(90, 255, 255, 255))
             }
-            elevation = dp(20).toFloat()
-            alpha = 0f
-            scaleX = .55f
-            scaleY = .55f
-            rotation = -3f
+            elevation = dp(12).toFloat()
         }
-        panel.addView(TextView(this).apply {
-            text = "💗  ✨  💗"
-            textSize = 21f
+        val title = TextView(this).apply {
+            text = "HIMA QUICK TOOLS"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(255, 160, 210))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(5), dp(8), dp(8))
+        }
+        panel.addView(title)
+        val popup = PopupWindow(panel, dp(205), -2, false).apply {
+            isOutsideTouchable = true
+            isFocusable = false
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        }
+        fun item(label: String, action: () -> Unit) {
+            val row = TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                isClickable = true
+                setOnClickListener {
+                    popup.dismiss()
+                    action()
+                }
+            }
+            panel.addView(row, LinearLayout.LayoutParams(-1, dp(40)))
+        }
+        item("▰  Battery status") {
+            val manager = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+            val level = manager.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val status = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val statusCode = status?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val charging = statusCode == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                statusCode == android.os.BatteryManager.BATTERY_STATUS_FULL
+            val value = if (level in 0..100) "$level%" else "Unavailable"
+            android.widget.Toast.makeText(this, "Battery: $value${if (charging) " • Charging" else ""}", android.widget.Toast.LENGTH_LONG).show()
+        }
+        item("▤  Storage information") {
+            val stat = android.os.StatFs(filesDir.absolutePath)
+            val available = stat.availableBytes / (1024L * 1024L * 1024L)
+            val total = stat.totalBytes / (1024L * 1024L * 1024L)
+            android.widget.Toast.makeText(this, "App storage volume: $available GB free of $total GB", android.widget.Toast.LENGTH_LONG).show()
+        }
+        item("∑  Scientific calculator") {
+            calculatorMode = true
+            symbolMode = false
+            setInputView(buildKeyboard())
+        }
+        item("▣  Clipboard") { showClipboardPopup() }
+        item("☺  Emoji panel") { showEmojiPopup() }
+        item("✦  Snippets") { showSnippetsPopup() }
+        item("◷  Clock") { showClockPopup() }
+
+        val anchor = keyboardRoot ?: return
+        popup.showAtLocation(anchor, Gravity.TOP or Gravity.END, dp(8), dp(42))
+    }
+
+    private fun spawnHeart(source: View) {
+        val root = keyboardRoot ?: return
+        val heart = TextView(this).apply {
+            text = listOf("♡", "💗", "💕", "♥").random()
+            textSize = 23f
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(30)))
-        panel.addView(TextView(this).apply {
-            text = "I love you"
-            textSize = 21f
+            setTextColor(Color.rgb(255, 105, 180))
+            setShadowLayer(dp(5).toFloat(), 0f, 0f, Color.argb(150, 255, 80, 170))
+        }
+        val popup = PopupWindow(heart, dp(38), dp(38), false).apply {
+            isTouchable = false
+            isFocusable = false
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        }
+        val location = IntArray(2)
+        source.getLocationOnScreen(location)
+        val x = location[0] + source.width / 2 - dp(19)
+        val y = location[1] - dp(12)
+        popup.showAtLocation(root, Gravity.TOP or Gravity.START, x.coerceAtLeast(0), y.coerceAtLeast(0))
+        heart.alpha = 0f
+        heart.scaleX = .45f
+        heart.scaleY = .45f
+        heart.animate().alpha(1f).scaleX(1.15f).scaleY(1.15f)
+            .translationY(-dp(24).toFloat()).setDuration(180).withEndAction {
+                heart.animate().alpha(0f).scaleX(.75f).scaleY(.75f)
+                    .translationY(-dp(52).toFloat()).setStartDelay(80).setDuration(420)
+                    .withEndAction { popup.dismiss() }.start()
+            }.start()
+    }
+
+    private fun showLoveAnimation() {
+        val message = TextView(this).apply {
+            text = "💗  ✨  💗\\nI love you\\nchuti manika\\nhimasha❤️vishath\\n💗  ✨  💗"
+            textSize = 20f
             typeface = Typeface.create("sans-serif-rounded", Typeface.BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(34)))
-        panel.addView(TextView(this).apply {
-            text = "chuti manika"
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(28)))
-        panel.addView(TextView(this).apply {
-            text = "himasha❤️vishath"
-            textSize = 17f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, dp(28)))
-        val popup = PopupWindow(panel, dp(306), dp(166), false).apply {
+            setShadowLayer(dp(9).toFloat(), 0f, 0f, Color.rgb(245, 75, 160))
+            alpha = 0f
+            scaleX = .55f
+            scaleY = .55f
+        }
+        val popup = PopupWindow(message, dp(300), dp(190), false).apply {
             isOutsideTouchable = false
             isTouchable = false
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         }
         val anchor = keyboardRoot ?: return
-        popup.showAtLocation(anchor, Gravity.CENTER, 0, -dp(28))
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f)
+        popup.showAtLocation(anchor, Gravity.CENTER, 0, -dp(20))
+        message.animate().alpha(1f).scaleX(1f).scaleY(1f)
             .setDuration(520).setInterpolator(android.view.animation.OvershootInterpolator(1.15f))
             .withEndAction {
-                val pulse = android.animation.ValueAnimator.ofFloat(1f, 1.035f, 1f).apply {
-                    duration = 650L
-                    repeatCount = 1
-                    addUpdateListener { animator ->
-                        val scale = animator.animatedValue as Float
-                        panel.scaleX = scale
-                        panel.scaleY = scale
+                val pulse = ValueAnimator.ofFloat(1f, 1.09f, 1f).apply {
+                    duration = 700L
+                    repeatCount = 2
+                    addUpdateListener {
+                        val scale = it.animatedValue as Float
+                        message.scaleX = scale
+                        message.scaleY = scale
                     }
                     start()
                 }
-                panel.animate().alpha(0f).translationY(-dp(18).toFloat())
-                    .setStartDelay(1450).setDuration(420)
+                message.animate().alpha(0f).translationY(-dp(25).toFloat())
+                    .setStartDelay(1800).setDuration(500)
                     .withEndAction { popup.dismiss() }.start()
             }.start()
     }
@@ -1263,7 +1332,7 @@ class VishKeyboardService : InputMethodService() {
             animate().scaleX(.94f).scaleY(.94f).setDuration(65).withEndAction {
                 animate().scaleX(1f).scaleY(1f).setDuration(105).start()
             }.start()
-            startRgbRipple(this)
+            spawnHeart(this)
             if (prefs.getBoolean("vibration", true)) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             if (prefs.getBoolean("sound", false)) {
                 try { (getSystemService(Context.AUDIO_SERVICE) as AudioManager)
@@ -1271,127 +1340,6 @@ class VishKeyboardService : InputMethodService() {
             }
             action()
         }
-    }
-
-    private fun startRgbRipple(source: View) {
-        val root = keyboardRoot ?: return
-        val rootLocation = IntArray(2)
-        val keyLocation = IntArray(2)
-        root.getLocationOnScreen(rootLocation)
-        source.getLocationOnScreen(keyLocation)
-        val x = keyLocation[0] - rootLocation[0] + source.width / 2f
-        val y = keyLocation[1] - rootLocation[1] + source.height / 2f
-        (root.foreground as? RgbRippleDrawable)?.start(x, y)
-    }
-
-    /** A water-like RGB pulse that begins at the pressed key and travels around
-     * the keyboard's outer edge before fading away. */
-    private inner class RgbRippleDrawable : Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val path = Path()
-        private val segment = Path()
-        private val rect = RectF()
-        private var animator: ValueAnimator? = null
-        private var progress = 0f
-        private var touchX = 0f
-        private var touchY = 0f
-        private var startDistance = 0f
-        private var perimeter = 1f
-        private var alphaValue = 255
-        private val rainbow = intArrayOf(
-            Color.CYAN, Color.BLUE, Color.MAGENTA, Color.RED,
-            Color.YELLOW, Color.GREEN, Color.CYAN
-        )
-
-        fun start(x: Float, y: Float) {
-            touchX = x
-            touchY = y
-            progress = 0f
-            alphaValue = 255
-            animator?.cancel()
-            animator = ValueAnimator.ofFloat(0f, 1.25f).apply {
-                duration = 1650L
-                interpolator = LinearInterpolator()
-                addUpdateListener {
-                    progress = it.animatedValue as Float
-                    alphaValue = if (progress <= 1f) 255 else
-                        (255f * (1f - ((progress - 1f) / .25f))).toInt().coerceIn(0, 255)
-                    invalidateSelf()
-                }
-                start()
-            }
-        }
-
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            if (b.width() <= 0 || b.height() <= 0 || progress <= 0f) return
-            val inset = 7f
-            rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
-            path.reset()
-            path.addRoundRect(rect, 22f, 22f, Path.Direction.CW)
-            val measure = PathMeasure(path, false)
-            perimeter = measure.length.coerceAtLeast(1f)
-
-            val px = touchX.coerceIn(rect.left, rect.right)
-            val py = touchY.coerceIn(rect.top, rect.bottom)
-            val distances = floatArrayOf(
-                kotlin.math.abs(py - rect.top),
-                kotlin.math.abs(px - rect.right),
-                kotlin.math.abs(py - rect.bottom),
-                kotlin.math.abs(px - rect.left)
-            )
-            val edge = distances.indices.minByOrNull { distances[it] } ?: 0
-            startDistance = when (edge) {
-                0 -> (px - rect.left) / rect.width().coerceAtLeast(1f) * perimeter * .25f
-                1 -> perimeter * (.25f + (py - rect.top) / rect.height().coerceAtLeast(1f) * .25f)
-                2 -> perimeter * (.5f + (rect.right - px) / rect.width().coerceAtLeast(1f) * .25f)
-                else -> perimeter * (.75f + (rect.bottom - py) / rect.height().coerceAtLeast(1f) * .25f)
-            }
-
-            val routeProgress = progress.coerceAtMost(1f)
-            val shader = android.graphics.SweepGradient(
-                rect.centerX(), rect.centerY(), rainbow, null
-            )
-            val matrix = Matrix().apply {
-                setRotate(routeProgress * 360f, rect.centerX(), rect.centerY())
-            }
-            shader.setLocalMatrix(matrix)
-            paint.shader = shader
-            paint.strokeWidth = 6f
-            paint.alpha = alphaValue
-            glowPaint.shader = shader
-            glowPaint.strokeWidth = 17f
-            glowPaint.alpha = (alphaValue * .30f).toInt().coerceIn(0, 255)
-
-            val travelled = perimeter * routeProgress
-            segment.reset()
-            val end = startDistance + travelled
-            if (end <= perimeter) {
-                measure.getSegment(startDistance, end, segment, true)
-            } else {
-                measure.getSegment(startDistance, perimeter, segment, true)
-                measure.getSegment(0f, end - perimeter, segment, true)
-            }
-            // Draw only on the keyboard's outer rounded border: soft glow + sharp RGB trail.
-            canvas.drawPath(segment, glowPaint)
-            canvas.drawPath(segment, paint)
-            paint.shader = null
-            glowPaint.shader = null
-        }
-
-        override fun setAlpha(alpha: Int) { alphaValue = alpha; invalidateSelf() }
-        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
-        @Deprecated("Deprecated in Android")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

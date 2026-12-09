@@ -30,3 +30,11 @@ git push origin main
 ```
 
 3. Open GitHub → **Actions** and wait for the build to finish.
+
+
+## Hima Keyboard 4.1 update
+- Added a compact keyboard Quick Tools popup for battery charge, app-volume storage information, calculator, clipboard, emoji, snippets and clock.
+- Replaced the keyboard-wide RGB border trail with a small floating heart animation on key taps.
+- Updated the HIMA brand animation to floating text and hearts without a colored card background.
+- Added smooth fade/slide transitions between app pages.
+- Increased Android versionCode to 20 and versionName to 4.1.
