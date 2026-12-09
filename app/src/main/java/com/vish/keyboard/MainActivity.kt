@@ -1,6 +1,16 @@
 package com.vish.keyboard
 
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.StatFs
+import android.app.TimePickerDialog
+import java.util.Calendar
+import java.text.DateFormat
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -8,6 +18,9 @@ import android.animation.ObjectAnimator
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.app.AlertDialog
@@ -73,6 +86,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         currentPage = savedInstanceState?.getString("page") ?: "home"
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
+        }
         showSplash()
     }
 
@@ -95,7 +111,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
         }
         val name = TextView(this).apply {
-            text = "HIMA Board"
+            text = "HIMA KEYBOARD"
             textSize = 30f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -137,7 +153,7 @@ class MainActivity : Activity() {
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Welcome to HIMA Board ♡")
+            .setTitle("Welcome to HIMA KEYBOARD ♡")
             .setMessage("Who will use this keyboard? Choose a color style. You can change it later in Settings.")
             .setCancelable(false)
             .setPositiveButton("Girl ♡") { _, _ ->
@@ -220,13 +236,16 @@ class MainActivity : Activity() {
         if (!setupComplete) {
             currentPage = "setup"
             buildSetup(content, p)
-        } else if (currentPage == "settings") {
-            buildSettings(content, p)
-        } else if (currentPage == "developer") {
-            buildDeveloperInfo(content, p)
         } else {
-            currentPage = "home"
-            buildHome(content, p)
+            when (currentPage) {
+                "settings" -> buildSettings(content, p)
+                "tools" -> buildTools(content, p)
+                "developer" -> buildDeveloper(content, p)
+                else -> {
+                    currentPage = "home"
+                    buildHome(content, p)
+                }
+            }
         }
 
         scroll.addView(content)
@@ -246,7 +265,7 @@ class MainActivity : Activity() {
                 intArrayOf(Color.rgb(239, 91, 184), Color.rgb(143, 84, 245), Color.rgb(76, 143, 247))
             ).apply { cornerRadius = dp(26).toFloat() }
         }
-        hero.addView(text("⌨  Hima Board ♡", 27f, Color.WHITE, true))
+        hero.addView(text("⌨  HIMA KEYBOARD ♡", 27f, Color.WHITE, true))
         hero.addView(text("Type cute. Type fast. Type YOU.", 14f, Color.WHITE).apply {
             setPadding(0, dp(7), 0, dp(17))
         })
@@ -258,8 +277,8 @@ class MainActivity : Activity() {
         statusCard.addView(text("GET STARTED", 13f, p.accent, true))
         statusCard.addView(space(8))
         val status = TextView(this).apply {
-            text = if (enabled && selected) "●  All set! Hima Board is ready." else
-                if (enabled) "●  Enabled — select Hima Board to continue" else "●  Hima Board is not enabled yet"
+            text = if (enabled && selected) "●  All set! Hima Keyboard is ready." else
+                if (enabled) "●  Enabled — select Hima Keyboard to continue" else "●  Hima Keyboard is not enabled yet"
             textSize = 15f
             setTextColor(p.text)
             typeface = Typeface.DEFAULT_BOLD
@@ -275,23 +294,23 @@ class MainActivity : Activity() {
         parent.addView(statusCard)
 
         parent.addView(section("Keyboard activation", p))
-        parent.addView(infoRow(p, "1. Enable Hima Board", if (enabled) "Completed" else "Allow Hima Board in Android keyboard settings", if (enabled) "✓" else "1"))
-        parent.addView(actionButton(if (enabled) "Enabled ✓" else "1   Enable Hima Board", p) {
+        parent.addView(infoRow(p, "1. Enable Hima Keyboard", if (enabled) "Completed" else "Allow Hima Keyboard in Android keyboard settings", if (enabled) "✓" else "1"))
+        parent.addView(actionButton(if (enabled) "Enabled ✓" else "1   Enable Hima Keyboard", p) {
             openKeyboardEnableSettings()
         })
         parent.addView(space(6))
-        parent.addView(infoRow(p, "2. Select Hima Board", if (selected) "Completed" else "Choose Hima Board from the keyboard picker", if (selected) "✓" else "2"))
-        parent.addView(actionButton(if (selected) "Selected ✓" else "2   Select Hima Board", p) {
+        parent.addView(infoRow(p, "2. Select Hima Keyboard", if (selected) "Completed" else "Choose Hima Keyboard from the keyboard picker", if (selected) "✓" else "2"))
+        parent.addView(actionButton(if (selected) "Selected ✓" else "2   Select Hima Keyboard", p) {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             imm.showInputMethodPicker()
         })
         parent.addView(space(14))
         parent.addView(text(
-            "Enable Hima Board to unlock Settings automatically. You can select it separately when you are ready to type.",
+            "Enable Hima Keyboard to unlock Settings automatically. You can select it separately when you are ready to type.",
             13f, p.muted
         ))
         parent.addView(space(20))
-        parent.addView(text("Hima Board  •  by Vishath Kaushika", 12f, p.muted).apply {
+        parent.addView(text("Hima Keyboard  •  by Vishath Kaushika", 12f, p.muted).apply {
             gravity = Gravity.CENTER
         })
     }
@@ -301,24 +320,18 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val appLogo = ImageView(this).apply {
+        header.addView(smallButton("☰", p) { showSideMenu() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(ImageView(this).apply {
             setImageResource(R.drawable.hima_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "HIMA Board logo"
-            setOnClickListener {
-                animate().cancel()
-                animate().scaleX(1.12f).scaleY(1.12f).setDuration(150)
-                    .withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(180).start() }.start()
-            }
-        }
-        header.addView(appLogo, LinearLayout.LayoutParams(dp(58), dp(58)))
+        }, LinearLayout.LayoutParams(dp(52), dp(52)))
 
         val heading = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
         }
-        heading.addView(text("Hima Board", 22f, p.text, true))
-        heading.addView(text("Sinhala + English", 13f, p.muted))
+        heading.addView(text("Hima Keyboard", 22f, p.text, true))
+        heading.addView(text("Couples edition  ♡  Sinhala + English", 12f, p.muted))
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         parent.addView(header)
 
@@ -331,27 +344,12 @@ class MainActivity : Activity() {
             ).apply { cornerRadius = dp(24).toFloat() }
             addView(text("Your keyboard. Your style.", 21f, Color.WHITE, true))
             addView(text(
-                "Personalize your typing experience with Hima Board.",
+                "Personalize your typing experience with Hima Keyboard.",
                 14f, Color.WHITE
             ).apply { setPadding(0, dp(7), 0, dp(14)) })
             addView(keyboardPreview(p))
         }
         parent.addView(hero)
-        hero.alpha = 0f
-        hero.translationY = dp(14).toFloat()
-        hero.animate().alpha(1f).translationY(0f).setDuration(420)
-            .setInterpolator(AccelerateDecelerateInterpolator()).start()
-
-        val shortcutRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        shortcutRow.addView(smallButton("⚙  Settings", p) {
-            currentPage = "settings"; render()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(5) })
-        shortcutRow.addView(smallButton("✦  Developer", p) {
-            currentPage = "developer"; render()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(5) })
-        parent.addView(space(12))
-        parent.addView(shortcutRow)
-
         val styleNow = (prefs.getString("keyboardStyle", "normal") ?: "normal").replaceFirstChar { it.uppercase() }
         parent.addView(card(p, p.raised).apply {
             addView(text("Current keyboard style", 13f, p.muted))
@@ -364,12 +362,12 @@ class MainActivity : Activity() {
         val selected = isVishSelected()
         parent.addView(infoRow(
             p,
-            "1. Enable Hima Board",
-            if (enabled) "Enabled in Android settings" else "Allow Hima Board in keyboard settings",
+            "1. Enable Hima Keyboard",
+            if (enabled) "Enabled in Android settings" else "Allow Hima Keyboard in keyboard settings",
             if (enabled) "✓" else "1"
         ))
         parent.addView(actionButton(
-            if (enabled) "Manage enabled keyboards" else "Enable Hima Board",
+            if (enabled) "Manage enabled keyboards" else "Enable Hima Keyboard",
             p
         ) {
             openKeyboardEnableSettings()
@@ -378,11 +376,11 @@ class MainActivity : Activity() {
         parent.addView(space(7))
         parent.addView(infoRow(
             p,
-            "2. Select Hima Board",
-            if (selected) "Hima Board is currently selected" else "Choose Hima Board when you are ready to type",
+            "2. Select Hima Keyboard",
+            if (selected) "Hima Keyboard is currently selected" else "Choose Hima Keyboard when you are ready to type",
             if (selected) "✓" else "2"
         ))
-        parent.addView(actionButton("Select Hima Board", p) {
+        parent.addView(actionButton("Select Hima Keyboard", p) {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             imm.showInputMethodPicker()
         })
@@ -401,33 +399,147 @@ class MainActivity : Activity() {
         }
         parent.addView(quick)
 
+        parent.addView(section("Explore Hima", p))
+        val featureRows = listOf(
+            Triple("♡  Couple reminders", "Special dates and alarms", "tools"),
+            Triple("⌁  Smart phone info", "Battery, storage and clock", "tools"),
+            Triple("Aa  Fonts & emojis", "Use the keyboard tools", "settings"),
+            Triple("✦  Developer zone", "Advanced customization", "developer")
+        )
+        featureRows.forEach { (title, detail, target) ->
+            parent.addView(card(p, p.raised).apply {
+                addView(text(title, 16f, p.text, true))
+                addView(text(detail, 12f, p.muted).apply { setPadding(0, dp(4), 0, 0) })
+                setOnClickListener { currentPage = target; render() }
+            })
+        }
+
         parent.addView(space(18))
         parent.addView(text("Developed by Vishath Kaushika", 12f, p.muted).apply {
             gravity = Gravity.CENTER
         })
     }
 
+    private fun showSideMenu() {
+        val labels = arrayOf("Home", "Smart tools", "Settings", "Developer info")
+        val pages = arrayOf("home", "tools", "settings", "developer")
+        AlertDialog.Builder(this)
+            .setTitle("HIMA KEYBOARD  ♡")
+            .setItems(labels) { _, which ->
+                currentPage = pages[which]
+                render()
+            }
+            .show()
+    }
+
+    private fun buildTools(parent: LinearLayout, p: Palette) {
+        parent.addView(text("Smart tools", 27f, p.text, true))
+        parent.addView(text("Useful phone information and couple reminders.", 14f, p.muted))
+        parent.addView(section("♡  Couple reminders", p))
+        parent.addView(text("Create a local reminder. It stays on this phone and appears as a notification.", 13f, p.muted))
+        parent.addView(actionButton("＋  Set a reminder alarm", p) { showReminderPicker() })
+        val savedReminder = prefs.getString("last_reminder", null)
+        if (!savedReminder.isNullOrBlank()) {
+            parent.addView(infoRow(p, "Last reminder", savedReminder, "♡"))
+        }
+        parent.addView(section("Phone status", p))
+        val battery = getSystemService(BATTERY_SERVICE) as BatteryManager
+        val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val batteryText = if (level in 0..100) "$level% charge level" else "Charge level unavailable"
+        parent.addView(infoRow(p, "Battery", batteryText, "▰"))
+        val batteryStatus = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val health = batteryStatus?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1) ?: -1
+        val healthText = when (health) {
+            BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheating"
+            BatteryManager.BATTERY_HEALTH_DEAD -> "Battery fault reported"
+            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over-voltage reported"
+            BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Unspecified issue"
+            else -> "Not reported by this device"
+        }
+        parent.addView(infoRow(p, "Battery health status", healthText, "♡"))
+        val stat = StatFs(filesDir.absolutePath)
+        val total = stat.totalBytes / (1024L * 1024L * 1024L)
+        val available = stat.availableBytes / (1024L * 1024L * 1024L)
+        parent.addView(infoRow(p, "Device storage", "$available GB available of $total GB (app data volume)", "▤"))
+        parent.addView(infoRow(p, "Clock", DateFormat.getDateTimeInstance().format(java.util.Date()), "◷"))
+        parent.addView(text("Note: Android may limit access to detailed battery health and full-device storage on some phones.", 12f, p.muted))
+        parent.addView(section("Keyboard tools", p))
+        parent.addView(infoRow(p, "Clipboard", "Open Hima Keyboard and tap the clipboard icon.", "▣"))
+        parent.addView(infoRow(p, "Emoji bar", "Use the emoji row and three-dot emoji panel.", "☺"))
+        parent.addView(infoRow(p, "Font styles", "Choose font-style options from keyboard settings.", "Aa"))
+    }
+
+    private fun showReminderPicker() {
+        val now = Calendar.getInstance()
+        TimePickerDialog(this, { _, hour, minute ->
+            val whenToRing = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
+            }
+            val input = EditText(this).apply { hint = "Reminder title"; setSingleLine(true) }
+            AlertDialog.Builder(this)
+                .setTitle("Reminder message ♡")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save reminder") { _, _ ->
+                    val title = input.text.toString().trim().ifBlank { "Hima reminder ♡" }
+                    scheduleReminder(title, whenToRing.timeInMillis)
+                }
+                .show()
+        }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), false).show()
+    }
+
+    private fun scheduleReminder(title: String, time: Long) {
+        val alarm = getSystemService(ALARM_SERVICE) as AlarmManager
+        val intent = Intent(this, ReminderReceiver::class.java).putExtra("title", title)
+        val pending = PendingIntent.getBroadcast(
+            this, (time / 60000L).toInt(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pending)
+        prefs.edit().putString("last_reminder", "$title • " + DateFormat.getTimeInstance(DateFormat.SHORT).format(java.util.Date(time))).apply()
+        toast("Reminder saved ♡")
+        render()
+    }
+
+    private fun buildDeveloper(parent: LinearLayout, p: Palette) {
+        parent.addView(text("Developer info", 27f, p.text, true))
+        parent.addView(text("Hima Keyboard • Developer category", 14f, p.muted))
+        parent.addView(space(12))
+        parent.addView(card(p, p.surface).apply {
+            gravity = Gravity.CENTER
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.hima_logo)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(86), dp(86)))
+            addView(text("HIMA KEYBOARD", 21f, p.text, true))
+            addView(text("Developed by Vishath Kaushika", 13f, p.muted))
+            addView(text("Android • Kotlin Native • Version 4.0", 12f, p.muted))
+        })
+        parent.addView(section("Developer tools", p))
+        parent.addView(actionButton("Open Developer keyboard style", p) {
+            prefs.edit().putString("keyboardStyle", "developer").apply()
+            currentPage = "settings"
+            render()
+        })
+        parent.addView(actionButton("Open full customization settings", p) {
+            currentPage = "settings"
+            render()
+        })
+        parent.addView(section("About", p))
+        parent.addView(text("Hima Keyboard is a customizable Sinhala + English keyboard with cute themes, clipboard tools, emoji access and local smart reminders. Battery and storage details depend on Android device permissions and supported APIs.", 13f, p.muted))
+    }
+
     private fun buildSettings(parent: LinearLayout, p: Palette) {
         parent.addView(text("Settings", 27f, p.text, true))
         parent.addView(text(
-            "Customize your HIMA Board app experience. Keyboard layout stays familiar.",
+            "Customize the app and keyboard together.",
             14f, p.muted
-        ).apply { setPadding(0, dp(5), 0, dp(14)) })
-        val settingsHero = card(p, p.raised).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(p.accent, Color.rgb(126, 83, 226), Color.rgb(54, 133, 220))
-            ).apply { cornerRadius = dp(22).toFloat() }
-            addView(text("MAKE IT YOUR HIMA", 12f, Color.WHITE, true))
-            addView(text("Your style, your keyboard.", 19f, Color.WHITE, true)
-                .apply { setPadding(0, dp(5), 0, dp(4)) })
-            addView(text("Choose colors, size, wallpaper and typing tools below.", 12f, Color.WHITE))
-        }
-        parent.addView(settingsHero)
-        settingsHero.alpha = 0f
-        settingsHero.translationY = dp(10).toFloat()
-        settingsHero.animate().alpha(1f).translationY(0f).setDuration(380).start()
-        parent.addView(space(8))
+        ).apply { setPadding(0, dp(5), 0, dp(18)) })
 
         parent.addView(section("Keyboard style", p))
         parent.addView(text("Switch the keyboard between Cute, Normal and Developer layouts.", 13f, p.muted))
@@ -478,12 +590,12 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(76), 1f).apply { leftMargin = dp(6) })
         parent.addView(themes)
         parent.addView(text(
-            "The selected theme is shared by the Hima Board app and keyboard.",
+            "The selected theme is shared by the Hima Keyboard app and keyboard.",
             12f, p.muted
         ).apply { setPadding(0, dp(5), 0, 0) })
 
         parent.addView(section("App background", p))
-        parent.addView(text("Personalize the Hima Board app with your own photo.", 13f, p.muted))
+        parent.addView(text("Personalize the Hima Keyboard app with your own photo.", 13f, p.muted))
         parent.addView(actionButton("Choose app background image", p) { chooseAppBackground() })
         parent.addView(actionButton("Reset app background", p) {
             prefs.edit().remove("appBackground").apply()
@@ -492,10 +604,10 @@ class MainActivity : Activity() {
         })
 
         parent.addView(section("Keyboard setup", p))
-        parent.addView(actionButton("Enable Hima Board", p) {
+        parent.addView(actionButton("Enable Hima Keyboard", p) {
             openKeyboardEnableSettings()
         })
-        parent.addView(actionButton("Select Hima Board", p) {
+        parent.addView(actionButton("Select Hima Keyboard", p) {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             imm.showInputMethodPicker()
         })
@@ -652,7 +764,7 @@ class MainActivity : Activity() {
         })
 
         parent.addView(section("Keyboard test", p))
-        parent.addView(text("Tap the box below, then type using HIMA Board to test your keyboard.", 13f, p.muted))
+        parent.addView(text("Tap the box below, then type using HIMA Keyboard to test your keyboard.", 13f, p.muted))
         val typingTest = EditText(this).apply {
             hint = "Start typing here…"
             textSize = 16f
@@ -706,12 +818,12 @@ class MainActivity : Activity() {
                 .setPositiveButton("OK", null).show()
         })
         parent.addView(section("Backup & restore", p))
-        parent.addView(text("Save your Hima Board preferences as a code, or restore them later.", 13f, p.muted))
+        parent.addView(text("Save your Hima Keyboard preferences as a code, or restore them later.", 13f, p.muted))
         parent.addView(actionButton("Copy settings backup", p) { copySettingsBackup() })
         parent.addView(actionButton("Restore from clipboard", p) { restoreSettingsBackup() })
 
         parent.addView(space(16))
-        parent.addView(text("Hima Board  •  Version 4.0", 13f, p.muted).apply {
+        parent.addView(text("Hima Keyboard  •  Version 4.0", 13f, p.muted).apply {
             gravity = Gravity.CENTER
         })
         parent.addView(text("Developed by Vishath Kaushika", 12f, p.muted).apply {
@@ -731,7 +843,7 @@ class MainActivity : Activity() {
             }
             val encoded = "HIMA3:" + Base64.encodeToString(json.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Hima Board backup", encoded))
+            clipboard.setPrimaryClip(ClipData.newPlainText("Hima Keyboard backup", encoded))
             toast("Backup copied to clipboard")
         } catch (_: Exception) { toast("Could not create backup") }
     }
@@ -740,7 +852,7 @@ class MainActivity : Activity() {
         try {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val raw = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-            if (!raw.startsWith("HIMA3:")) { toast("No Hima Board backup found in clipboard"); return }
+            if (!raw.startsWith("HIMA3:")) { toast("No Hima Keyboard backup found in clipboard"); return }
             val json = JSONObject(String(Base64.decode(raw.removePrefix("HIMA3:"), Base64.DEFAULT), Charsets.UTF_8))
             val edit = prefs.edit()
             val keys = json.keys()
@@ -755,62 +867,10 @@ class MainActivity : Activity() {
                 }
             }
             edit.apply()
-            toast("Hima Board settings restored")
+            toast("Hima Keyboard settings restored")
             currentPage = "settings"
             render()
         } catch (_: Exception) { toast("Backup code is invalid") }
-    }
-
-    private fun buildDeveloperInfo(parent: LinearLayout, p: Palette) {
-        parent.addView(text("Developer info", 27f, p.text, true))
-        parent.addView(text("About the people and build behind HIMA Board.", 14f, p.muted)
-            .apply { setPadding(0, dp(5), 0, dp(18)) })
-
-        val hero = card(p, p.raised).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(235, 83, 177), Color.rgb(132, 79, 235), Color.rgb(55, 128, 224))
-            ).apply { cornerRadius = dp(26).toFloat() }
-            addView(ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.hima_logo)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(dp(92), dp(92)))
-            addView(text("HIMA Board", 25f, Color.WHITE, true))
-            addView(text("Version 4.0  •  Android", 13f, Color.WHITE))
-            addView(text("A keyboard experience made for your style.", 13f, Color.WHITE)
-                .apply { setPadding(0, dp(8), 0, 0) })
-        }
-        parent.addView(hero)
-        hero.alpha = 0f
-        hero.scaleX = .96f
-        hero.scaleY = .96f
-        hero.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(460).start()
-
-        parent.addView(section("Developer", p))
-        parent.addView(card(p, p.surface).apply {
-            addView(text("Vishath Kaushika", 19f, p.text, true))
-            addView(text("HIMA Board project developer", 13f, p.muted))
-        })
-        parent.addView(section("Built-in features", p))
-        listOf(
-            "Sinhala, English and Singlish typing",
-            "Cute, Normal and Developer keyboard styles",
-            "Emoji library and favorites",
-            "Clipboard and pinned text",
-            "Live wallpaper and RGB customization",
-            "Clock, calculator and typing tools"
-        ).forEach { feature ->
-            parent.addView(infoRow(p, feature, "Included", "✦"))
-        }
-        parent.addView(section("App details", p))
-        parent.addView(infoRow(p, "Application", "HIMA Board", "⌨"))
-        parent.addView(infoRow(p, "Version", "4.0", "✓"))
-        parent.addView(infoRow(p, "Platform", "Android", "▣"))
-        parent.addView(actionButton("Back to Home", p) {
-            currentPage = "home"
-            render()
-        })
     }
 
     private fun buildBottomNav(p: Palette): View {
@@ -822,11 +882,11 @@ class MainActivity : Activity() {
         bar.addView(navButton("⌂", "Home", currentPage == "home", p) {
             currentPage = "home"; render()
         }, LinearLayout.LayoutParams(0, dp(54), 1f))
+        bar.addView(navButton("♡", "Tools", currentPage == "tools", p) {
+            currentPage = "tools"; render()
+        }, LinearLayout.LayoutParams(0, dp(54), 1f))
         bar.addView(navButton("⚙", "Settings", currentPage == "settings", p) {
             currentPage = "settings"; render()
-        }, LinearLayout.LayoutParams(0, dp(54), 1f))
-        bar.addView(navButton("✦", "Dev info", currentPage == "developer", p) {
-            currentPage = "developer"; render()
         }, LinearLayout.LayoutParams(0, dp(54), 1f))
         return bar
     }

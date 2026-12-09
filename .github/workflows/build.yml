@@ -1,4 +1,4 @@
-name: Hima Board Android Build
+name: Hima Keyboard Android Build
 
 on:
   workflow_dispatch:
@@ -25,5 +25,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Hima-Board-debug
+          name: Hima-Keyboard-debug
           path: app/build/outputs/apk/debug/app-debug.apk

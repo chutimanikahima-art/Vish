@@ -1,29 +1,32 @@
-# HIMA Board v4.0 — Premium App Redesign
+# Hima Keyboard v4.0
 
-## v4.0 updates
-- Redesigned the HIMA Board app home experience with animated hero entrance and quick navigation shortcuts.
-- Added a dedicated Developer Info page and a third bottom navigation destination.
-- Added animated app logo interaction and polished app information cards.
-- Preserved the existing keyboard layout and typing features.
-- Reworked the keyboard HIMA logo tap animation: floating heart particles and animated text, with no colored popup card or background panel.
-- Improved emoji favorite refresh by reopening the emoji library after the rebuilt keyboard view is attached.
-- Hardened clipboard text retrieval and unified clipboard paste handling, including pending Singlish text.
-- Existing live wallpaper, RGB border, color selectors, keyboard sizing, clock, calculator, and theme features remain in the project.
+A Kotlin-native Android keyboard with Sinhala + English typing, cute/default/developer keyboard styles, theme customization, clipboard and emoji tools, and a modern companion app UI.
+
+## v4.0 update
+- Renamed the app and project to **Hima Keyboard**.
+- Added Home feature cards and a side menu for Home, Smart Tools, Settings, and Developer Info.
+- Added a Smart Tools page with current battery charge, Android-reported battery health status, storage information, and clock/date.
+- Added local reminder notifications with a time picker and custom reminder title.
+- Added a three-item bottom navigation bar: Home, Tools, Settings.
+- Kept the existing keyboard service, keyboard layouts, themes, wallpaper slideshow, clipboard, emoji and customization code.
+
+## Notes
+- Reminders are local to this phone. Notification permission is requested on Android 13 and newer.
+- Android does not expose full battery health or full-device storage details consistently on every device. The app reports the information available to it and labels unavailable values accordingly.
+- Reminder timing uses Android's inexact idle-friendly alarm API, so delivery can be delayed by battery-saving rules.
 
 ## Build with GitHub Actions
-Push this project to your existing GitHub repository and open **Actions** to download the APK artifact after the workflow completes.
+Push the project to the existing GitHub repository and open **Actions**. Download the `Hima-Keyboard-debug` artifact after the workflow completes.
 
-## Update your existing Termux project
-1. Extract this ZIP and copy the project files over your existing `~/Vish` folder. Keep the `.git` folder.
+## Update from Termux
+1. Extract this ZIP and copy the project files into your existing `~/Vish` repository. Keep the existing `.git` directory.
 2. In Termux run:
+
 ```sh
 cd ~/Vish
 git add .
-git commit -m "HIMA Board v4.0 app redesign"
-git push
+git commit -m "Hima Keyboard v4.0 smart tools and modern UI"
+git push origin main
 ```
-3. Open GitHub → **Actions** and check the APK build.
 
-## Notes
-- The on-keyboard layout has intentionally not been redesigned.
-- Clipboard history is limited by Android's system clipboard access; the app supports the current copied text plus locally pinned clips.
+3. Open GitHub → **Actions** and wait for the build to finish.
