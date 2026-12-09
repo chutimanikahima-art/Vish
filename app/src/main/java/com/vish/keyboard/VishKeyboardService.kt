@@ -2,6 +2,7 @@ package com.vish.keyboard
 
 import android.inputmethodservice.InputMethodService
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Canvas
