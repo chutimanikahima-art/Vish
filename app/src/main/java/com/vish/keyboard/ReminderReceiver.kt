@@ -1,3 +1,4 @@
+
 package com.vish.keyboard
 
 import android.app.NotificationChannel
@@ -9,22 +10,41 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 
 class ReminderReceiver : BroadcastReceiver() {
+
     override fun onReceive(context: Context, intent: Intent) {
-        val title = intent.getStringExtra("title") ?: "Hima reminder ♡"
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val title = intent.getStringExtra("title")
+            ?: "Hima reminder ♡"
+
+        val manager = context.getSystemService(
+            Context.NOTIFICATION_SERVICE
+        ) as NotificationManager
+
         val channelId = "hima_reminders"
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(channelId, "Hima reminders", NotificationManager.IMPORTANCE_HIGH)
+            val channel = NotificationChannel(
+                channelId,
+                "Hima reminders",
+                NotificationManager.IMPORTANCE_HIGH
             )
+            manager.createNotificationChannel(channel)
         }
-        val notification = NotificationCompat.Builder(context, channelId)
+
+        val notification = NotificationCompat.Builder(
+            context,
+            channelId
+        )
             .setSmallIcon(R.drawable.hima_logo)
             .setContentTitle("Hima Keyboard ♡")
             .setContentText(title)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .build()
-        manager.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)
+
+        manager.notify(
+            (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
+            notification
+        )
     }
 }
