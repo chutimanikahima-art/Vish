@@ -1,10 +1,10 @@
-name: Hima Keyboard Android Build
-
+name: Build HIMA Ecosystem APKs
 on:
-  workflow_dispatch:
   push:
-    branches: [ main ]
-
+    branches: [ "main" ]
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,15 +15,17 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 17
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle :app:assembleDebug
-      - name: Upload APK
+          gradle-version: 8.9
+      - name: Build both apps
+        run: gradle :app:assembleDebug :admin:assembleDebug
+      - name: Upload HIMA APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Hima-Keyboard-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: HIMA-Ecosystem-APKs
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            admin/build/outputs/apk/debug/*.apk

@@ -1,40 +1,34 @@
-# Hima Keyboard v4.0
+# HIMA Ecosystem v1.0 — Foundation
 
-A Kotlin-native Android keyboard with Sinhala + English typing, cute/default/developer keyboard styles, theme customization, clipboard and emoji tools, and a modern companion app UI.
+This repository contains two Android apps:
 
-## v4.0 update
-- Renamed the app and project to **Hima Keyboard**.
-- Added Home feature cards and a side menu for Home, Smart Tools, Settings, and Developer Info.
-- Added a Smart Tools page with current battery charge, Android-reported battery health status, storage information, and clock/date.
-- Added local reminder notifications with a time picker and custom reminder title.
-- Added a three-item bottom navigation bar: Home, Tools, Settings.
-- Kept the existing keyboard service, keyboard layouts, themes, wallpaper slideshow, clipboard, emoji and customization code.
+- `:app` — existing HIMA Board keyboard app (based on the supplied v4.0 source).
+- `:admin` — HIMA Admin Editor foundation with a visual keyboard preview, basic advanced controls, and local draft saving.
 
-## Notes
-- Reminders are local to this phone. Notification permission is requested on Android 13 and newer.
-- Android does not expose full battery health or full-device storage details consistently on every device. The app reports the information available to it and labels unavailable values accordingly.
-- Reminder timing uses Android's inexact idle-friendly alarm API, so delivery can be delayed by battery-saving rules.
+## Current Admin Editor features
+- Live QWERTY preview
+- Key/background/text color palettes
+- Key corner radius and height controls
+- Key label size control
+- Local draft save and restore
+- Publish placeholder that clearly explains cloud setup is still required
 
-## Build with GitHub Actions
-Push the project to the existing GitHub repository and open **Actions**. Download the `Hima-Keyboard-debug` artifact after the workflow completes.
+## Build
+The GitHub Actions workflow builds both debug APKs:
+- `app/build/outputs/apk/debug/app-debug.apk`
+- `admin/build/outputs/apk/debug/admin-debug.apk`
 
-## Update from Termux
-1. Extract this ZIP and copy the project files into your existing `~/Vish` repository. Keep the existing `.git` directory.
-2. In Termux run:
+## Next milestone: secure cloud publishing
+Firebase setup is intentionally not faked or hardcoded. To enable team publishing:
+1. Create a Firebase project.
+2. Register both Android application IDs:
+   - `com.vish.keyboard`
+   - `com.hima.admin`
+3. Add Firebase configuration files for each app.
+4. Enable Firebase Authentication (approved team accounts only).
+5. Add Firestore and Storage rules so only users with an admin/team role can publish.
+6. Store immutable design versions and a `publishedVersion` pointer.
+7. Add keyboard-side sync with local cache and WorkManager / foreground refresh.
 
-```sh
-cd ~/Vish
-git add .
-git commit -m "Hima Keyboard v4.0 smart tools and modern UI"
-git push origin main
-```
-
-3. Open GitHub → **Actions** and wait for the build to finish.
-
-
-## Hima Keyboard 4.1 update
-- Added a compact keyboard Quick Tools popup for battery charge, app-volume storage information, calculator, clipboard, emoji, snippets and clock.
-- Replaced the keyboard-wide RGB border trail with a small floating heart animation on key taps.
-- Updated the HIMA brand animation to floating text and hearts without a colored card background.
-- Added smooth fade/slide transitions between app pages.
-- Increased Android versionCode to 20 and versionName to 4.1.
+## Important
+This milestone changes the project structure and adds the Admin Editor foundation. It does not yet provide real cloud publishing, team authentication, or remote keyboard auto-sync. The existing keyboard app is included as its own module and its keyboard service source is retained.
